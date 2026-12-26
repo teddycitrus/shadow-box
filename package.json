@@ -19,6 +19,7 @@
     "gen:audio": "tsx scripts/gen-audio.ts"
   },
   "dependencies": {
+    "@litertjs/core": "2.6.0",
     "@mediapipe/tasks-vision": "1.2.2",
     "three": "0.187.0",
     "ws": "8.22.1"

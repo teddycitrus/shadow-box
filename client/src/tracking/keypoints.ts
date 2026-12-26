@@ -1,5 +1,4 @@
 import type { Hand } from '../../../shared/types.ts';
-import { L, type PoseFrame } from './frame.ts';
 
 /** One tracked point. x and y share a unit (the frame height), y down; c is the confidence, 0 to 1. */
 export interface Pt {
@@ -28,13 +27,3 @@ export const ARM: Record<Hand, { shoulder: Joint; elbow: Joint; wrist: Joint }> 
 };
 
 export const pdist = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.y - b.y);
-
-/** MediaPipe Pose landmarks (recorded clips) as a BodyFrame. */
-export function fromPoseFrame(f: PoseFrame): BodyFrame {
-  const p = {} as Record<Joint, Pt>;
-  for (const j of JOINTS) {
-    const q = f.img[L[j]];
-    p[j] = { x: q.x, y: q.y, c: q.v };
-  }
-  return { t: f.t, p };
-}

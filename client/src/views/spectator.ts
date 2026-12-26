@@ -1,47 +1,80 @@
 import * as THREE from 'three';
-import type { MatchEvent, Slot } from '../../../shared/types.ts';
-import { other } from '../../../shared/types.ts';
+import { defenseOf } from '../../../shared/hit.ts';
+import { ROSTER, type FighterId } from '../../../shared/roster.ts';
+import { RULES, punchKind } from '../../../shared/rules.ts';
+import { other, type LandEvent, type MatchEvent, type MatchSnapshot, type Slot } from '../../../shared/types.ts';
+import { sound } from '../audio/sound.ts';
 import type { MatchLink } from '../net/link.ts';
-import { ProceduralAvatar } from '../scene/avatar.ts';
+import type { ArenaId } from '../scene/arena.ts';
+import { ConditionTracker } from '../scene/condition.ts';
+import type { Fighter3D } from '../scene/contracts.ts';
+import { RiggedFighter } from '../scene/fighter.ts';
 import { Sparks } from '../scene/fp.ts';
 import { Stage } from '../scene/stage.ts';
 import { commonEvent } from '../ui/announce.ts';
 import { h } from '../ui/dom.ts';
 import { Hud } from '../ui/hud.ts';
+import { wordFor, Words } from '../ui/reticle.ts';
 import { CameraDirector } from './cameras.ts';
-import { sound } from '../audio/sound.ts';
 
-const NAMES: [string, string] = ['Red', 'Blue'];
+/** Half the distance between the fighters. */
+const APART = 0.52;
+const MAX_DAMAGE = 13;
+
+export interface SpectatorOptions {
+  code?: string;
+  demo?: boolean;
+  arena?: ArenaId;
+}
 
 /** Both fighters in the ring with a per-viewer camera choice. Spectators send no input. */
-export function startSpectator(app: HTMLElement, link: MatchLink, opts: { code?: string; demo?: boolean } = {}): void {
+export function startSpectator(app: HTMLElement, link: MatchLink, opts: SpectatorOptions = {}): { setPair(a: FighterId, b: FighterId): void } {
   const host = h('div', { class: 'stage' });
   app.append(host);
-  const stage = new Stage(host);
-  const hud = new Hud(NAMES);
-  if (!opts.demo) app.append(hud.root);
-  else hud.audible = false;
+  const stage = new Stage(host, { arena: opts.arena ?? 'grand' });
+  let ids: [FighterId | null, FighterId | null] = [null, null];
+  const names = (): [string, string] => [ids[0] ? ROSTER[ids[0]].short : 'Red', ids[1] ? ROSTER[ids[1]].short : 'Blue'];
+  const hud = new Hud(names());
+  const words = new Words();
+  if (opts.demo) hud.audible = false;
+  else app.append(hud.root, words.root);
 
-  const avatars = [new ProceduralAvatar('red'), new ProceduralAvatar('blue')];
-  avatars[0].object.position.set(-0.75, 0, 0);
-  avatars[0].object.rotation.y = Math.PI / 2;
-  avatars[1].object.position.set(0.75, 0, 0);
-  avatars[1].object.rotation.y = -Math.PI / 2;
-  for (const a of avatars) stage.scene.add(a.object);
+  // Corners exist before the models load, so cameras and events always have something to hold.
+  const spots = [-1, 1].map((s) => {
+    const g = new THREE.Group();
+    g.position.set(s * APART, 0, 0);
+    g.rotation.y = (-s * Math.PI) / 2;
+    stage.scene.add(g);
+    return g;
+  });
+  const fighters: [Fighter3D | null, Fighter3D | null] = [null, null];
+  const conds = [new ConditionTracker(), new ConditionTracker()];
   const sparks = new Sparks();
   stage.scene.add(sparks.object);
+  const cams = new CameraDirector(stage.camera, spots, !opts.demo);
+  if (opts.demo) cams.set('broadcast');
+  else app.append(cams.el);
+  let snap: MatchSnapshot | null = null;
+  const lastZone: LandEvent['zone'][] = ['head-left', 'head-left'];
   const tmp = new THREE.Vector3();
-  const cams = new CameraDirector(stage.camera, avatars.map((a) => a.object), !opts.demo);
-  if (!opts.demo) app.append(cams.el);
-  else cams.set('broadcast');
-  let hitStopUntil = [0, 0];
+
+  const load = async (slot: Slot, id: FighterId) => {
+    if (ids[slot] === id) return;
+    ids[slot] = id;
+    hud.setNames(names());
+    const f = await RiggedFighter.load(id, slot === 0 ? 'red' : 'blue');
+    if (ids[slot] !== id) return;
+    const old = fighters[slot];
+    if (old) spots[slot].remove(old.object);
+    fighters[slot] = f;
+    spots[slot].add(f.object);
+  };
 
   if (!opts.demo) {
-    const waiting = h('div', { class: 'panel watch' },
+    app.append(h('div', { class: 'panel watch' },
       h('h2', {}, `Watching ${opts.code ?? ''}`),
       h('p', { class: 'watch-status' }, 'Waiting for the fighters...'),
-    );
-    app.append(waiting);
+    ));
     document.body.classList.add('spectating');
     // Browsers keep audio silent until a click; make that obvious for viewers.
     const tap = h('div', { class: 'tapsound', role: 'status' }, 'Tap anywhere for sound');
@@ -51,9 +84,9 @@ export function startSpectator(app: HTMLElement, link: MatchLink, opts: { code?:
     sync();
   }
 
-  let lastPhase = '';
   link.handlers = {
     lobby(ps, spectators) {
+      ps.forEach((p, i) => p && void load(i as Slot, p.fighter));
       const el = app.querySelector('.watch-status');
       if (!el) return;
       const ready = ps.filter((p) => p?.ready).length;
@@ -61,43 +94,93 @@ export function startSpectator(app: HTMLElement, link: MatchLink, opts: { code?:
       el.textContent = `${joined}/2 fighters in the room, ${ready} ready. ${spectators} watching.`;
     },
     state(s) {
-      if (s.phase === 'countdown' && lastPhase !== 'countdown') hud.hideBanner();
-      lastPhase = s.phase;
+      if (s.phase === 'countdown' && snap?.phase !== 'countdown') {
+        hud.hideBanner();
+        conds.forEach((c) => c.reset());
+        fighters.forEach((f) => {
+          f?.reset();
+          f?.perform('intro');
+        });
+      }
+      snap = s;
       hud.setState(s);
-      avatars.forEach((a, i) => a.setGassed(s.fighters[i].gassed));
       document.body.classList.toggle('fighting', s.phase !== 'lobby');
     },
-    pose(slot, p, def) {
-      avatars[slot].setDefense(def);
-      if (!opts.demo) hud.setDefense(slot, def);
-      if (performance.now() >= hitStopUntil[slot]) avatars[slot].setPose(p);
+    body(slot, b) {
+      fighters[slot]?.setDefense(defenseOf(b));
+      fighters[slot]?.setLean(b.x, b.y);
     },
-    event(ev: MatchEvent) {
-      cams.event(ev);
-      if (!opts.demo) commonEvent(ev, hud, NAMES, stage.scene);
-      if (ev.e === 'land' && (ev.outcome === 'hit' || ev.outcome === 'block')) {
-        const def = avatars[other(ev.attacker)];
-        def.playReaction({ kind: ev.outcome, zone: ev.zone, heavy: ev.damage >= 9 });
-        if (ev.stagger) def.playReaction({ kind: 'stagger' });
-        sparks.spawn(def.zonePosition(ev.zone, tmp), ev.outcome === 'hit' ? 0xffd27a : 0x9fc6ff, ev.outcome === 'hit' ? 40 : 14, { kind: ev.outcome === 'block' ? 'block' : ev.damage >= 9 ? 'heavy' : 'hit' });
-        if (ev.outcome === 'hit') hitStopUntil = hitStopUntil.map((v, i) => (i === other(ev.attacker) ? performance.now() + 60 : v));
-      }
-      if (ev.e === 'throw') {
-        avatars[ev.slot].playReaction({ kind: 'throw', punch: ev.punch });
-        if (!opts.demo) hud.callout(ev.slot, ev.punch);
-      }
-      if (ev.e === 'knockdown') avatars[ev.slot as Slot].playReaction({ kind: 'knockdown' });
-      if (ev.e === 'getUp') avatars[ev.slot].playReaction({ kind: 'getUp' });
-      if (ev.e === 'roundStart') avatars.forEach((a) => a.playReaction({ kind: 'reset' }));
+    windup(slot, punch, ms) {
+      fighters[slot]?.windup(punch, ms);
     },
+    cancel() {},
+    event: onEvent,
   };
+
+  function onEvent(ev: MatchEvent): void {
+    cams.event(ev);
+    if (!opts.demo) commonEvent(ev, hud, names(), stage.scene);
+    switch (ev.e) {
+      case 'throw': {
+        const d = fighters[other(ev.slot)];
+        const side = ev.punch.hand === 'right' ? 'left' : 'right';
+        fighters[ev.slot]?.punch(ev.punch, ev.ms, d ? d.zonePosition(`${ev.punch.target}-${side}`, tmp) : undefined);
+        break;
+      }
+      case 'land': {
+        const slot = other(ev.attacker);
+        const d = fighters[slot];
+        if (!d) break;
+        lastZone[slot] = ev.zone;
+        const strength = Math.min(1, ev.damage / MAX_DAMAGE);
+        const at = d.zonePosition(ev.zone, tmp);
+        const hit = ev.outcome === 'hit';
+        if (!opts.demo) {
+          const word = wordFor(ev, true);
+          if (word) words.say(word.text, word.kind, at, stage.camera);
+          sound.hit({ kind: punchKind(ev.punch.type), target: ev.punch.target, strength: hit ? strength : 0.35, outcome: ev.outcome, pan: 0, taken: false });
+        }
+        if (!hit && ev.outcome !== 'block') break;
+        d.react({ outcome: ev.outcome as 'hit' | 'block', zone: ev.zone, punch: ev.punch, strength, stagger: ev.stagger || ev.broke });
+        sparks.spawn(at, hit ? 0xffd27a : 0x9fc6ff, hit ? 30 : 12, { kind: !hit ? 'block' : strength > 0.55 ? 'heavy' : 'hit' });
+        if (hit) conds[slot].hit(strength, ev.zone, ev.stagger);
+        break;
+      }
+      case 'knockdown':
+        fighters[ev.slot]?.knockdown(lastZone[ev.slot]);
+        stage.setMood('knockdown');
+        break;
+      case 'getUp':
+        fighters[ev.slot]?.getUp();
+        stage.setMood('normal');
+        break;
+      case 'roundStart':
+        fighters.forEach((f) => f?.reset());
+        stage.setMood(ev.round === RULES.rounds ? 'final' : 'normal');
+        break;
+      case 'matchEnd':
+        if (ev.result.winner !== null) {
+          fighters[ev.result.winner]?.perform('win');
+          fighters[other(ev.result.winner)]?.perform('lose');
+        }
+        break;
+    }
+  }
 
   stage.onUpdate((dt, t) => {
     hud.tick();
-    avatars.forEach((a, i) => {
-      if (performance.now() >= hitStopUntil[i]) a.update(dt);
+    fighters.forEach((f, i) => {
+      if (snap) f?.setCondition(conds[i].update(dt, snap.fighters[i]));
+      f?.update(dt);
     });
     sparks.update(dt);
     cams.update(dt, t);
   });
+
+  return {
+    setPair(a, b) {
+      void load(0, a);
+      void load(1, b);
+    },
+  };
 }

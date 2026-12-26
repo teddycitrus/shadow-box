@@ -1,9 +1,14 @@
 import './styles.css';
+import './ui/fight.css';
 import { sound } from './audio/sound.ts';
 import { OnlineLink } from './net/online.ts';
-import { DemoLink, PracticeLink } from './practice/bot.ts';
+import { FIGHTER_IDS, type FighterId } from '../../shared/roster.ts';
+import { DemoLink, PracticeLink } from './practice/links.ts';
+import type { Level } from './practice/styles.ts';
+import type { ArenaId } from './scene/arena.ts';
 import { CameraInput, KEY_HELP, KeyInput, type InputSource } from './tracking/input.ts';
-import { button, flag, go, h } from './ui/dom.ts';
+import { button, flag, go, h, params } from './ui/dom.ts';
+import { practiceSelect } from './ui/setup.ts';
 import { startPlayer } from './views/player.ts';
 import { startSpectator } from './views/spectator.ts';
 
@@ -72,30 +77,31 @@ function howTo(): HTMLElement {
     h('div', { class: 'howto-grid' },
       section('Setup',
         h('ol', { class: 'steps' },
-          h('li', {}, 'Put the laptop at chest height and stand 1.5 to 2 m away.'),
-          h('li', {}, 'Use good light in front of you, not behind you.'),
-          h('li', {}, 'Turn off low light compensation in your camera settings, so the camera keeps its full frame rate.'),
-          h('li', {}, 'Make sure your head, shoulders, elbows and hands are in frame.'),
-          h('li', {}, 'Hold your guard for 2 seconds to calibrate, then press Ready.'),
+          h('li', {}, 'Put the laptop at chest height and stand 1 to 2 m away.'),
+          h('li', {}, 'Light in front of you, not behind you. Turn off low light compensation in your camera settings.'),
+          h('li', {}, 'Hands up by your face for a second, then press Ready.'),
         ),
       ),
-      section('Attacks',
+      section('Punching',
+        h('p', {}, 'Punch at the camera as fast as you like. The marker on your opponent shows where it goes: stand tall for the head, crouch for the body.'),
         h('ul', { class: 'moves' },
-          h('li', {}, h('b', {}, 'Jab / cross'), 'Punch straight at the camera with your lead / rear hand.'),
-          h('li', {}, h('b', {}, 'Hook'), 'Elbow bent, hand at shoulder height, swing across.'),
-          h('li', {}, h('b', {}, 'Uppercut'), 'Start below your chin and drive the fist up.'),
+          h('li', {}, h('b', {}, 'Green'), 'Open. Everything you throw lands.'),
+          h('li', {}, h('b', {}, 'Blue'), 'Guarded. Go for the other level.'),
+          h('li', {}, h('b', {}, 'Grey'), 'Moving out of the way. Wait, or throw a hook.'),
         ),
-        h('p', { class: 'note' }, 'Standing tall, every punch is a head shot. For a body shot, crouch (dip your head like a duck) as you punch. Return your hand to guard before throwing it again.'),
       ),
-      section('Defense',
+      section('Not getting hit',
+        h('p', {}, 'A punch goes to where your head was when its ring lit up. Be somewhere else when it lands.'),
         h('ul', { class: 'moves' },
-          h('li', {}, h('b', {}, 'High guard'), 'Both gloves up by your face. Blocks most of the damage, but absorbing hits costs stamina, and stamina comes back slower while you hold it.'),
-          h('li', {}, h('b', {}, 'Duck'), 'Drop your head well down. Dodges head shots.'),
-          h('li', {}, h('b', {}, 'Slip'), 'Move your head to the side. Slip away from a straight to dodge it.'),
+          h('li', {}, h('b', {}, 'Jab, cross'), 'Slip to either side, or duck.'),
+          h('li', {}, h('b', {}, 'Hook'), 'Duck.'),
+          h('li', {}, h('b', {}, 'Uppercut'), 'Slip to either side.'),
+          h('li', {}, h('b', {}, 'Guard'), 'Both hands by your face stop any head punch, for some stamina.'),
         ),
+        h('p', { class: 'note' }, 'Make a punch miss and your next one hits half as hard again.'),
       ),
       section('Rules',
-        h('p', {}, 'Three 60 s rounds, 100 HP. Punching costs stamina; below 30 you are gassed and hit softer. At 0 HP you go down: hold a steady guard to beat the count. Three knockdowns is a TKO.'),
+        h('p', {}, 'Three rounds of a minute. Body shots take stamina, and tired punches are weak. At no health you go down: hold your guard to beat the count. Three knockdowns end it.'),
       ),
       section('Keyboard mode (?keys=1)',
         h('div', { class: 'keyhelp' }, ...KEY_HELP.map(([k, v]) => h('div', {}, h('kbd', {}, k), ' ', v))),
@@ -111,7 +117,10 @@ function howTo(): HTMLElement {
 
 function title(): void {
   document.body.classList.add('title-screen');
-  startSpectator(app, new DemoLink(), { demo: true });
+  const demo = new DemoLink();
+  const view = startSpectator(app, demo, { demo: true });
+  demo.onPair = (a, b) => view.setPair(a, b);
+  view.setPair(...demo.pair);
   const code = h('input', { placeholder: 'CODE', maxlength: '4', class: 'codein', 'aria-label': 'Match code', autocomplete: 'off', spellcheck: 'false' });
   const join = () => {
     const c = code.value.trim().toUpperCase();
@@ -147,9 +156,22 @@ function online(mode: { create: true } | { join: string }): void {
   };
 }
 
+/** Practice: choose an opponent first, unless the URL already names one. */
+function practice(): void {
+  const vs = params.get('vs') as FighterId, level = (params.get('level') ?? 'normal') as Level;
+  if (!FIGHTER_IDS.includes(vs)) {
+    document.body.classList.add('title-screen');
+    app.append(practiceSelect((id, l) => go('/practice', { vs: id, level: l })));
+    return;
+  }
+  const arena = params.get('arena') as ArenaId;
+  startPlayer(app, new PracticeLink(vs, level), makeInput(), { practice: true, opponent: vs, level, arena: ARENAS.includes(arena) ? arena : undefined });
+}
+
+const ARENAS: ArenaId[] = ['grand', 'gym', 'rooftop'];
 const m = path.match(/^\/(play|join|watch)\/([A-Za-z]{4})$/);
 if (path === '' || path === '/') title();
-else if (path === '/practice') startPlayer(app, new PracticeLink(), makeInput(), { practice: true });
+else if (path === '/practice') practice();
 else if (path === '/create') online({ create: true });
 else if (m?.[1] === 'play' || m?.[1] === 'join') online({ join: m[2].toUpperCase() });
 else if (m?.[1] === 'watch') {

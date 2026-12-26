@@ -44,31 +44,23 @@ export function commonEvent(ev: MatchEvent, hud: Hud, names: [string, string], s
     case 'throw':
       sound.sfx('swoosh', { gain: THROW_GAIN[punchKind(ev.punch.type)] });
       break;
+    // The impact itself is played by sound.hit in the views; this is the room's reaction to it.
     case 'land': {
       const kind = punchKind(ev.punch.type);
       if (ev.outcome === 'hit') {
-        const big = ev.stagger || ev.damage >= 12;
-        const heavy = !big && ev.damage >= 9;
-        const body = ev.zone.startsWith('body');
-        sound.sfx(big ? 'impact_big' : heavy ? 'hit_heavy' : 'hit_light');
-        sound.sfx('body_thump', { gain: big ? 1 : heavy ? 0.8 : body ? 0.7 : 0.45 });
+        const big = ev.stagger || ev.counter;
         if (big) {
           sound.duck(0.35, 700);
           sound.sfx('ooh', { cooldownMs: 900 });
-        } else if (heavy) sound.sfx(sound.rand() < 0.5 ? 'cheer' : 'ooh', { gain: 0.6, cooldownMs: 1500 });
-        excite(ev.damage / (big ? 15 : 40));
+        } else if (ev.damage >= 6) sound.sfx(sound.rand() < 0.5 ? 'cheer' : 'ooh', { gain: 0.6, cooldownMs: 1500 });
+        excite(ev.damage / (big ? 12 : 30));
         if (ev.stagger) say(kind === 'uppercut' ? 'uppercut' : 'big_shot');
       } else if (ev.outcome === 'block') {
-        sound.sfx('block');
         if (sound.rand() < 0.35) sound.sfx('crowd_murmur', { cooldownMs: 2500 });
         excite(0.05);
-      } else {
-        const dodge = ev.outcome === 'dodge';
-        sound.sfx('whoosh', { gain: dodge ? 1 : 0.7 });
-        if (dodge && (kind === 'hook' || kind === 'uppercut') && sound.rand() < 0.45) {
-          sound.sfx('ooh', { gain: 0.55, delay: 0.1, cooldownMs: 2000 });
-          excite(0.2);
-        }
+      } else if (ev.outcome === 'dodge' && kind !== 'jab' && sound.rand() < 0.45) {
+        sound.sfx('ooh', { gain: 0.55, delay: 0.1, cooldownMs: 2000 });
+        excite(0.2);
       }
       break;
     }

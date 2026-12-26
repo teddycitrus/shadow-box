@@ -76,7 +76,7 @@ export class CameraDirector {
       this.nextCut = performance.now() + hold;
     };
     if (ev.e === 'knockdown') cut(ev.slot === 0 ? 'blueCorner' : 'redCorner', 5000);
-    else if (ev.e === 'land' && ev.outcome === 'hit' && (ev.stagger || ev.damage >= 12)) cut(ev.attacker === 0 ? 'redCorner' : 'blueCorner', 3500);
+    else if (ev.e === 'land' && ev.outcome === 'hit' && (ev.stagger || ev.counter)) cut(ev.attacker === 0 ? 'redCorner' : 'blueCorner', 3500);
     else if (ev.e === 'matchEnd') cut('overhead', 8000);
     else if (ev.e === 'roundStart') cut('broadcast', 4000);
   }

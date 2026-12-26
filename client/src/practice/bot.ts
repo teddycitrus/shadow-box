@@ -1,153 +1,203 @@
-import { Match } from '../../../shared/match.ts';
 import { RULES, punchKind } from '../../../shared/rules.ts';
-import { NO_DEFENSE, type DefenseState, type Punch, type PunchType, type Slot, type Stance, type Target, type WirePose } from '../../../shared/types.ts';
-import { SW_METRES, toWire } from '../tracking/input.ts';
-import { PUNCH_TIMING, punchDuration, synthPose, type SynthPunch } from '../tracking/synthetic.ts';
-import { noopHandlers, type MatchLink } from '../net/link.ts';
+import { ROSTER, type FighterId } from '../../../shared/roster.ts';
+import type { Match } from '../../../shared/match.ts';
+import { NEUTRAL, other, type Body, type Guard, type LandEvent, type MatchEvent, type Punch, type PunchType, type Slot } from '../../../shared/types.ts';
+import { handFor } from '../tracking/names.ts';
+import { LEVELS, STYLES, type Combo, type Habit, type Level, type Style } from './styles.ts';
 
-const BOT_PUNCHES: PunchType[] = ['jab', 'jab', 'cross', 'leftHook', 'rightHook', 'leftUppercut', 'rightUppercut'];
-const rand = (a: number, b: number) => a + Math.random() * (b - a);
+/** From the end of the wind-up to the impact, by kind: the glove is in the air this long. */
+const EXTEND_MS = { jab: 170, cross: 200, hook: 230, uppercut: 230 } as const;
+/** Between the punches of a combination the wind-up is this much shorter. */
+const FOLLOW = 0.62;
+const EVADE = { side: 0.75, down: 0.72, inMs: 150, outMs: 220 };
 
-/** Practice opponent: slow, telegraphed punches, real stamina, can be knocked down. */
+export interface Windup {
+  punch: Punch;
+  /** Time until the punch lands. */
+  ms: number;
+}
+
+interface Attack {
+  punch: Punch;
+  /** When the wind-up began, when the glove leaves, and when it lands. */
+  from: number;
+  goAt: number;
+  landAt: number;
+  gone: boolean;
+}
+
+interface Move {
+  habit: Habit;
+  from: number;
+  to: number;
+}
+
+/**
+ * Computer fighter. Everything it does shows before it matters: attacks wind up, guards and slips
+ * are held, and it never reacts to a punch that is already on its way. It does learn: hit it
+ * at one level a few times and it covers that level, which opens the other.
+ */
 export class Bot {
-  defense: DefenseState = NO_DEFENSE;
-  current: SynthPunch | null = null;
-  private nextAction = 0;
-  private guardUntil = 0;
+  body: Body = NEUTRAL;
+  onWindup: (w: Windup) => void = () => {};
+  /** The current wind-up was knocked out of it. */
+  onCancel: () => void = () => {};
+  private style: Style;
+  private lv: (typeof LEVELS)[Level];
+  private queue: Punch[] = [];
+  private attack: Attack | null = null;
+  private move: Move | null = null;
+  private next = 0;
+  private cover: { guard: Guard; until: number } = { guard: 'none', until: 0 };
+  private taken: { at: number; target: Punch['target'] }[] = [];
   private getUpAt = 0;
-  private fired = false;
+  private phase = Math.random() * 10;
 
-  constructor(private match: Match, private slot: Slot) {}
+  constructor(private match: Match, private slot: Slot, readonly fighter: FighterId, level: Level = 'normal', private rand: () => number = Math.random) {
+    this.style = STYLES[fighter];
+    this.lv = LEVELS[level];
+  }
 
-  update(now: number): { pose: WirePose; telegraph: number; defenseChanged: boolean } {
+  static options(fighter: FighterId, level: Level) {
+    return { bot: true, power: STYLES[fighter].power * LEVELS[level].power, frailty: STYLES[fighter].frailty * LEVELS[level].frailty };
+  }
+
+  private between(a: number, b: number): number {
+    return a + this.rand() * (b - a);
+  }
+
+  private pick<T>(xs: [number, T][]): T {
+    let r = this.rand() * xs.reduce((n, [w]) => n + w, 0);
+    for (const [w, x] of xs) if ((r -= w) < 0) return x;
+    return xs[xs.length - 1][1];
+  }
+
+  update(now: number): void {
     const me = this.match.fighters[this.slot];
-    const prev = this.defense;
-    let def: DefenseState = NO_DEFENSE;
     if (me.status === 'down') {
-      if (!this.getUpAt) this.getUpAt = now + rand(1500, 4500);
-      def = { ...NO_DEFENSE, guard: now > this.getUpAt };
-      this.current = null;
+      if (!this.getUpAt) this.getUpAt = now + this.between(1500, 4500);
+      this.stop();
+      this.body = { ...NEUTRAL, guard: now > this.getUpAt ? 'high' : 'none' };
     } else {
       this.getUpAt = 0;
-      if (now < this.guardUntil && !this.current) def = { ...NO_DEFENSE, guard: true };
-      this.think(now);
+      const open = this.match.isOpen(this.slot, now);
+      if (open) this.stop();
+      else if (this.match.phase === 'round' && me.status === 'up') this.think(now);
+      else this.stop();
+      this.body = this.pose(now, open);
     }
-    this.defense = def;
+    this.match.setBody(this.slot, this.body, now, now);
+  }
 
-    const p = this.current;
-    let telegraph = 0;
-    if (p) {
-      const k = now - p.startT;
-      if (k < p.windupMs) telegraph = Math.min(1, k / p.windupMs);
-      if (!this.fired && k >= p.windupMs + PUNCH_TIMING.extendMs) {
-        this.fired = true;
-        const punch: Punch = { type: p.type, hand: p.hand, target: p.target };
-        this.match.punch(this.slot, punch, now, now);
-      }
-      if (k > punchDuration(p)) this.current = null;
+  /** What just happened, to learn from and answer. */
+  event(ev: MatchEvent, now: number): void {
+    if (ev.e !== 'land') return;
+    if (ev.attacker === this.slot) return;
+    if (ev.outcome === 'hit') this.hurt(ev, now);
+    if (ev.outcome === 'dodge' && !this.attack && this.rand() < this.style.counters * this.lv.counters) {
+      this.move = null;
+      this.start(this.parse(this.rand() < 0.5 ? 'c' : 'h'), now, 0.75);
     }
-    const gassed = me.stamina < RULES.gassedBelow;
-    const { world, offset } = synthPose({ t: now, defense: def, punch: p ?? undefined, gassed });
-    const changed = prev.guard !== def.guard || prev.duck !== def.duck || prev.slip !== def.slip;
-    return { pose: toWire(world, [offset[0] / SW_METRES, offset[1] / SW_METRES]), telegraph, defenseChanged: changed };
+  }
+
+  private hurt(ev: LandEvent, now: number): void {
+    this.taken = this.taken.filter((t) => now - t.at < 2_000);
+    this.taken.push({ at: now, target: ev.punch.target });
+    if (this.taken.filter((t) => t.target === ev.punch.target).length >= this.style.learns) {
+      this.cover = { guard: ev.punch.target === 'head' ? 'high' : 'low', until: now + this.between(900, 1800) };
+      this.taken = [];
+      this.move = null;
+    }
+    // A solid shot stops a punch that has not left yet.
+    if (this.attack && !this.attack.gone && punchKind(ev.punch.type) !== 'jab') {
+      this.stop();
+      this.next = now + this.between(400, 900);
+    }
+  }
+
+  private stop(): void {
+    if (this.attack && !this.attack.gone) this.onCancel();
+    this.attack = null;
+    this.queue = [];
+    this.move = null;
   }
 
   private think(now: number): void {
-    if (this.current || now < this.nextAction || this.match.phase !== 'round') return;
-    const me = this.match.fighters[this.slot];
-    const gassed = me.stamina < RULES.gassedBelow;
-    this.nextAction = now + rand(900, 2200) * (gassed ? 1.6 : 1);
-    if (Math.random() < 0.35) {
-      this.guardUntil = now + rand(700, 1800);
+    const a = this.attack;
+    if (a) {
+      if (!a.gone && now >= a.goAt) {
+        a.gone = true;
+        const lockMs = Math.min(this.lv.lock, a.landAt - a.from);
+        this.match.punch(this.slot, a.punch, a.goAt, now, { ms: a.landAt - a.goAt, lockMs });
+      }
+      if (now < a.landAt + 60) return;
+      this.attack = null;
+      const n = this.queue.shift();
+      if (n) return this.throw(n, now, FOLLOW);
+      this.next = now + this.between(...this.style.pace) * 1000 * this.lv.pace;
       return;
     }
-    const type = BOT_PUNCHES[Math.floor(Math.random() * BOT_PUNCHES.length)];
-    if (!this.match.canPunch(this.slot) || me.stamina < RULES.punchCost[punchKind(type)] + 4) return;
-    const hand = type === 'jab' ? 'left' : type === 'cross' ? 'right' : type.startsWith('left') ? 'left' : 'right';
-    const target: Target = Math.random() < 0.7 ? 'head' : 'body';
-    this.current = { type, hand, target, startT: now, windupMs: rand(650, 900) };
-    this.fired = false;
-  }
-}
-
-/** Bot vs bot, for the title screen backdrop. Restarts when a match ends. */
-export class DemoLink implements MatchLink {
-  readonly slot = null;
-  handlers = noopHandlers();
-  private match = new Match();
-  private bots = [new Bot(this.match, 0), new Bot(this.match, 1)];
-
-  constructor() {
-    this.match.start(performance.now());
-    setInterval(() => this.tick(), 1000 / 30);
-  }
-
-  punch(): void {}
-  defense(): void {}
-  pose(): void {}
-  ready(): void {}
-
-  private tick(): void {
-    const now = performance.now();
-    if (this.match.phase === 'ended') {
-      this.match = new Match();
-      this.bots = [new Bot(this.match, 0), new Bot(this.match, 1)];
-      this.match.start(now);
+    if (this.move && now >= this.move.to) this.move = null;
+    if (now >= this.next && !this.move && now >= this.cover.until) {
+      if (!this.next) this.next = now + this.between(600, 1400);
+      else this.start(this.parse(this.pick(this.style.combos)), now, 1);
+      return;
     }
-    this.match.tick(now);
-    this.bots.forEach((bot, i) => {
-      const b = bot.update(now);
-      if (b.defenseChanged) this.match.setDefense(i as Slot, bot.defense, now, now);
-      this.handlers.pose(i as Slot, b.pose, bot.defense);
-    });
-    for (const e of this.match.drain()) this.handlers.event(e);
-    this.handlers.state(this.match.snapshot(), null);
-  }
-}
-
-/** Runs a Match locally in the browser with the bot as the blue corner. */
-export class PracticeLink implements MatchLink {
-  readonly slot: Slot = 0;
-  handlers = noopHandlers();
-  private match = new Match();
-  private bot = new Bot(this.match, 1);
-  private lastState = 0;
-
-  constructor() {
-    setInterval(() => this.tick(), 1000 / 60);
-  }
-
-  punch(p: Punch, at: number): void {
-    this.match.punch(0, p, at, performance.now());
-    this.flush();
-  }
-
-  defense(d: DefenseState, at: number): void {
-    this.match.setDefense(0, d, at, performance.now());
-  }
-
-  pose(): void {}
-
-  ready(ready: boolean, calibrated: boolean, stance: Stance): void {
-    this.handlers.lobby([{ connected: true, calibrated, ready, stance }, { connected: true, calibrated: true, ready: true, stance: 'orthodox' }], 0);
-    if (ready && calibrated && this.match.phase === 'lobby') this.match.start(performance.now());
-  }
-
-  private tick(): void {
-    const now = performance.now();
-    this.match.tick(now);
-    const b = this.bot.update(now);
-    if (b.defenseChanged) this.match.setDefense(1, this.bot.defense, now, now);
-    this.handlers.pose(1, b.pose, this.bot.defense);
-    this.handlers.telegraph?.(1, this.bot.current?.hand ?? null, b.telegraph);
-    this.flush();
-    if (now - this.lastState > 50) {
-      this.lastState = now;
-      this.handlers.state(this.match.snapshot(), null);
+    if (!this.move && now >= this.cover.until && now < this.next - 500 && this.rand() < 0.04) {
+      if (this.rand() < this.style.open) this.move = null;
+      else {
+        const habit = this.pick(this.style.habits);
+        const ms = habit === 'high' || habit === 'low' ? this.between(700, 1700) : habit === 'weave' ? 1100 : this.between(480, 750);
+        this.move = { habit, from: now, to: Math.min(now + ms, Math.max(now + 450, this.next)) };
+      }
     }
   }
 
-  private flush(): void {
-    for (const e of this.match.drain()) this.handlers.event(e);
+  private start(punches: Punch[], now: number, scale: number): void {
+    const [first, ...rest] = punches;
+    this.queue = rest;
+    this.throw(first, now, scale);
+  }
+
+  private throw(punch: Punch, now: number, scale: number): void {
+    const kind = punchKind(punch.type);
+    const tired = this.match.fighters[this.slot].stamina < RULES.gassedBelow ? 1.3 : 1;
+    const goAt = now + this.style.windup[kind] * this.lv.windup * scale * tired * this.between(0.92, 1.12);
+    this.attack = { punch, from: now, goAt, landAt: goAt + EXTEND_MS[kind], gone: false };
+    this.onWindup({ punch, ms: this.attack.landAt - now });
+  }
+
+  private parse(combo: Combo): Punch[] {
+    const { stance } = ROSTER[this.fighter];
+    const lead = stance === 'orthodox' ? 'left' : 'right', rear = stance === 'orthodox' ? 'right' : 'left';
+    const type: Record<string, PunchType> = { j: 'jab', c: 'cross', h: `${lead}Hook`, H: `${rear}Hook`, u: `${lead}Uppercut`, U: `${rear}Uppercut` };
+    return combo.split(' ').map((s) => ({ type: type[s[0]], hand: handFor(type[s[0]], stance), target: s.endsWith('.') ? 'body' : 'head' }));
+  }
+
+  private pose(now: number, open: boolean): Body {
+    const s = this.style.sway * (open ? 0.4 : 1);
+    const t = now / 1000 + this.phase;
+    const b: Body = { x: Math.sin(t * 1.9) * s + Math.sin(t * 3.1) * s * 0.4, y: Math.abs(Math.sin(t * 2.3)) * s * 0.6, guard: 'none' };
+    if (open) return b;
+    if (now < this.cover.until && !this.attack) b.guard = this.cover.guard;
+    const m = this.move;
+    if (!m || this.attack) return b;
+    if (m.habit === 'high' || m.habit === 'low') b.guard = m.habit;
+    else {
+      const k = Math.min(1, (now - m.from) / EVADE.inMs, Math.max(0, (m.to - now) / EVADE.outMs));
+      const e = k * k * (3 - 2 * k);
+      if (m.habit === 'duck') b.y += e * EVADE.down;
+      else if (m.habit === 'weave') {
+        const u = ((now - m.from) / (m.to - m.from)) * Math.PI * 2;
+        b.x += Math.sin(u) * 0.6 * e;
+        b.y += Math.abs(Math.sin(u)) * 0.45 * e;
+      } else b.x += (m.habit === 'slipLeft' ? 1 : -1) * e * EVADE.side;
+    }
+    return b;
+  }
+
+  /** The other fighter's slot, for callers that hold only the bot. */
+  get target(): Slot {
+    return other(this.slot);
   }
 }

@@ -1,12 +1,28 @@
-import { rawDamage, resolveHit, zoneFor, type DefenseSample } from './hit.ts';
+import { bodyAt, coveredDuring, covers, evadedDuring, evades, rawDamage, round1, zoneFor, type BodySample } from './hit.ts';
 import { RULES, punchKind } from './rules.ts';
 import {
-  NO_DEFENSE, other,
-  type DefenseState, type FighterSnapshot, type FighterStatus, type MatchEvent, type MatchResult,
-  type MatchSnapshot, type Phase, type Punch, type Slot,
+  NEUTRAL, other,
+  type Body, type FighterSnapshot, type FighterStatus, type LandEvent, type MatchEvent, type MatchResult,
+  type MatchSnapshot, type Miss, type Phase, type Punch, type Slot,
 } from './types.ts';
 
+export interface FighterOptions {
+  /** Judged by what was on the attacker's screen when the punch was thrown, not by where it is when it lands. */
+  bot?: boolean;
+  /** Multipliers for damage dealt and taken. */
+  power?: number;
+  frailty?: number;
+}
+
+export interface PunchOptions {
+  /** Time from `at` to the impact; the rules' travel time when left out. */
+  ms?: number;
+  /** How long before the impact the punch stops following the defender's head; the whole travel when left out. */
+  lockMs?: number;
+}
+
 interface Fighter {
+  opts: FighterOptions;
   hp: number;
   stamina: number;
   exhausted: boolean;
@@ -18,25 +34,32 @@ interface Fighter {
   getUpAt: number;
   protectedUntil: number;
   lastPunchAt: number;
-  defense: DefenseSample[];
+  staggeredUntil: number;
+  brokenUntil: number;
+  counterUntil: number;
+  body: BodySample[];
 }
 
 interface Pending {
   attacker: Slot;
   punch: Punch;
-  peakAt: number;
+  impactAt: number;
+  lockAt: number;
   gassed: boolean;
   resolveAt: number;
+  /** Set at once against a bot (see FighterOptions.bot). */
+  seen: { miss: Miss | null; covered: boolean } | null;
 }
 
 /** Returned by drain() when there is nothing new, so idle ticks allocate nothing. Never mutated. */
 const NO_EVENTS: MatchEvent[] = [];
 
-function newFighter(): Fighter {
+function newFighter(opts: FighterOptions = {}): Fighter {
   return {
-    hp: RULES.maxHp, stamina: RULES.maxStamina, exhausted: false, knockdowns: 0, status: 'up',
+    opts, hp: RULES.maxHp, stamina: RULES.maxStamina, exhausted: false, knockdowns: 0, status: 'up',
     downAt: 0, count: 0, guardStart: null, getUpAt: 0, protectedUntil: 0, lastPunchAt: -Infinity,
-    defense: [{ at: -Infinity, def: NO_DEFENSE }],
+    staggeredUntil: -Infinity, brokenUntil: -Infinity, counterUntil: -Infinity,
+    body: [{ at: -Infinity, body: NEUTRAL }],
   };
 }
 
@@ -50,13 +73,17 @@ export class Match {
   round = 0;
   paused = false;
   result: MatchResult | null = null;
-  readonly fighters: [Fighter, Fighter] = [newFighter(), newFighter()];
+  readonly fighters: [Fighter, Fighter];
   private clock = 0;
   private game = 0;
   private pausedTotal = 0;
   private pausedAt = 0;
   private pending: Pending[] = [];
   private events: MatchEvent[] = [];
+
+  constructor(opts: [FighterOptions?, FighterOptions?] = []) {
+    this.fighters = [newFighter(opts[0]), newFighter(opts[1])];
+  }
 
   get ended(): boolean {
     return this.phase === 'ended';
@@ -92,46 +119,60 @@ export class Match {
     this.end({ kind: 'forfeit', winner: other(loser) });
   }
 
-  defenseOf(slot: Slot): DefenseState {
-    const d = this.fighters[slot].defense;
-    return d[d.length - 1].def;
+  bodyOf(slot: Slot): Body {
+    return this.fighters[slot].body.at(-1)!.body;
   }
 
-  setDefense(slot: Slot, def: DefenseState, at: number, now: number): void {
+  /** True while a heavy hit or a broken guard leaves the fighter open. */
+  isOpen(slot: Slot, now: number): boolean {
+    const f = this.fighters[slot], g = this.g(now);
+    return g < f.staggeredUntil || g < f.brokenUntil;
+  }
+
+  setBody(slot: Slot, body: Body, at: number, now: number): void {
     const f = this.fighters[slot];
     // While paused, game time is frozen at the pause, so record the change there; dropping it
     // would leave a stale guard in effect after the resume.
     const g = this.g(this.paused ? this.pausedAt : now);
-    const last = f.defense[f.defense.length - 1];
+    const last = f.body.at(-1)!;
     const t = Math.max(last.at, Math.min(this.g(at), g));
-    if (!def.guard) f.guardStart = null;
-    else if (!last.def.guard) f.guardStart = t;
-    f.defense.push({ at: t, def: { ...def } });
+    if (body.guard !== 'high') f.guardStart = null;
+    else if (last.body.guard !== 'high') f.guardStart = t;
+    f.body.push({ at: t, body: { ...body } });
     let keep = 0;
-    while (keep < f.defense.length - 1 && f.defense[keep + 1].at < g - 2_000) keep++;
-    if (keep > 0) f.defense.splice(0, keep);
+    while (keep < f.body.length - 1 && f.body[keep + 1].at < g - 2_000) keep++;
+    if (keep > 0) f.body.splice(0, keep);
   }
 
   canPunch(slot: Slot): boolean {
-    const f = this.fighters[slot];
-    return !this.paused && this.phase === 'round' && f.status === 'up' && !f.exhausted;
+    return !this.paused && this.phase === 'round' && this.fighters[slot].status === 'up';
   }
 
-  /** Returns false if the punch was rejected (wrong phase, down, or exhausted). */
-  punch(slot: Slot, punch: Punch, at: number, now: number): boolean {
+  /** Throws a punch seen at `at`. Returns false outside a round or while down; tired fighters always throw. */
+  punch(slot: Slot, punch: Punch, at: number, now: number, opts: PunchOptions = {}): boolean {
     this.tick(now);
     if (!this.canPunch(slot)) return false;
-    const f = this.fighters[slot];
+    const f = this.fighters[slot], d = this.fighters[other(slot)];
     const g = this.g(now);
-    const peakAt = Math.max(g - RULES.maxPunchAgeMs, Math.min(this.g(at), g));
+    const t0 = Math.max(g - RULES.maxPunchAgeMs, Math.min(this.g(at), g));
+    const kind = punchKind(punch.type);
     const gassed = f.stamina < RULES.gassedBelow;
-    f.stamina = Math.max(0, f.stamina - RULES.punchCost[punchKind(punch.type)]);
+    f.stamina = Math.max(0, f.stamina - RULES.punchCost[kind]);
     if (f.stamina === 0) f.exhausted = true;
     f.lastPunchAt = g;
-    this.events.push({ e: 'throw', slot, punch });
+    const ms = opts.ms ?? RULES.travelMs[kind] + (d.opts.bot || f.opts.bot ? 0 : RULES.duelTravelMs);
+    const impactAt = t0 + ms;
+    let seen: Pending['seen'] = null;
+    if (d.opts.bot) {
+      // Judged on the picture the attacker had; a defense only just appearing does not count yet.
+      const b1 = bodyAt(d.body, t0 - RULES.seenLagMs), b0 = bodyAt(d.body, t0 - 2 * RULES.seenLagMs);
+      const m = evades(punch, NEUTRAL, b1);
+      seen = { miss: m && evades(punch, NEUTRAL, b0) ? m : null, covered: covers(b1.guard, punch) && covers(b0.guard, punch) };
+    }
+    this.events.push({ e: 'throw', slot, punch, ms: Math.max(0, impactAt - g) });
     this.pending.push({
-      attacker: slot, punch, peakAt, gassed,
-      resolveAt: peakAt + RULES.defenseWindowAfterMs + RULES.resolveGraceMs,
+      attacker: slot, punch, impactAt, lockAt: impactAt - (opts.lockMs ?? ms), gassed, seen,
+      resolveAt: seen ? impactAt : impactAt + RULES.settleMs,
     });
     return true;
   }
@@ -183,7 +224,7 @@ export class Match {
 
   private tickFighter(slot: Slot, g: number, dt: number): void {
     const f = this.fighters[slot];
-    const guard = this.defenseOf(slot).guard;
+    const guard = this.bodyOf(slot).guard !== 'none';
     if (f.status === 'down') {
       const elapsed = g - f.downAt;
       if (elapsed >= RULES.countMax * RULES.countStepMs) {
@@ -213,9 +254,9 @@ export class Match {
       }
       return;
     }
-    const idle = Math.min(dt, g - (f.lastPunchAt + RULES.recoverDelayMs));
-    const rate = guard ? RULES.guardRecoverPerSec : RULES.recoverPerSec;
-    if (idle > 0) f.stamina = Math.min(RULES.maxStamina, f.stamina + (rate * idle) / 1000);
+    const resting = g - f.lastPunchAt >= RULES.recoverDelayMs;
+    const rate = guard ? RULES.guardRecoverPerSec : resting ? RULES.restRecoverPerSec : RULES.recoverPerSec;
+    f.stamina = Math.min(RULES.maxStamina, f.stamina + (rate * dt) / 1000);
     if (f.exhausted && f.stamina >= RULES.exhaustedResumeAt) f.exhausted = false;
   }
 
@@ -224,19 +265,47 @@ export class Match {
     const a = this.fighters[p.attacker];
     const defSlot = other(p.attacker);
     const d = this.fighters[defSlot];
-    const immune = d.status !== 'up' || p.peakAt < d.protectedUntil || a.status !== 'up';
-    if (immune) {
-      this.events.push({ e: 'land', attacker: p.attacker, punch: p.punch, zone: zoneFor(p.punch), outcome: 'whiff', damage: 0, stagger: false });
+    const land: LandEvent = {
+      e: 'land', attacker: p.attacker, punch: p.punch, zone: zoneFor(p.punch), outcome: 'whiff', damage: 0, stagger: false, counter: false, broke: false,
+    };
+    this.events.push(land);
+    if (d.status !== 'up' || p.impactAt < d.protectedUntil || a.status !== 'up') {
+      land.miss = 'down';
       return;
     }
-    const r = resolveHit({ punch: p.punch, peakAt: p.peakAt, attackerGassed: p.gassed, defense: d.defense });
-    if (r.blocked) {
-      const raw = rawDamage(p.punch, p.gassed);
-      d.stamina = Math.max(0, d.stamina - (RULES.blockCost + raw * RULES.blockStaminaPerDamage));
-      if (d.stamina === 0) d.exhausted = true;
+    const open = p.impactAt < d.staggeredUntil || p.impactAt < d.brokenUntil;
+    const { dodgeGraceMs, guardGraceMs } = RULES;
+    const miss = p.seen ? p.seen.miss
+      : evadedDuring(p.punch, bodyAt(d.body, p.lockAt), d.body, p.impactAt - dodgeGraceMs, p.impactAt + dodgeGraceMs);
+    if (miss && !open) {
+      land.outcome = 'dodge';
+      land.miss = miss;
+      d.counterUntil = p.impactAt + RULES.counterWindowMs;
+      return;
     }
-    d.hp = Math.max(0, Math.round((d.hp - r.damage) * 10) / 10);
-    this.events.push({ e: 'land', attacker: p.attacker, punch: p.punch, zone: r.zone, outcome: r.outcome, damage: r.damage, stagger: r.stagger });
+    land.counter = p.impactAt <= a.counterUntil;
+    const raw = rawDamage(p.punch, p.gassed, land.counter) * (a.opts.power ?? 1) * (d.opts.frailty ?? 1);
+    const covered = !open && (p.seen ? p.seen.covered : coveredDuring(p.punch, d.body, p.impactAt - guardGraceMs, p.impactAt + guardGraceMs));
+    if (covered) {
+      land.outcome = 'block';
+      land.damage = round1(raw * RULES.chipFraction);
+      d.stamina = Math.max(0, d.stamina - (RULES.blockCost + raw * RULES.blockStaminaPerDamage));
+      if (d.stamina === 0) {
+        d.exhausted = true;
+        d.brokenUntil = p.impactAt + RULES.guardBreakMs;
+        land.broke = true;
+      }
+    } else {
+      land.outcome = 'hit';
+      land.damage = round1(raw);
+      a.counterUntil = -Infinity;
+      if (p.punch.target === 'body') d.stamina = Math.max(0, d.stamina - raw * RULES.bodyStaminaPerDamage);
+      else if (raw >= RULES.staggerMinDamage) {
+        land.stagger = true;
+        d.staggeredUntil = p.impactAt + RULES.staggerMs;
+      }
+    }
+    d.hp = Math.max(0, round1(d.hp - land.damage));
     if (d.hp <= 0) this.knockdown(defSlot);
   }
 
@@ -289,6 +358,8 @@ export class Match {
         count: f.status === 'down' ? f.count : 0,
         getUpProgress: f.status === 'down' ? Math.min(1, this.guardHeld(f) / this.getUpNeed(f)) : 0,
         protectedMs: Math.max(0, f.protectedUntil - this.game),
+        guardBroken: this.game < f.brokenUntil,
+        counterMs: Math.max(0, f.counterUntil - this.game),
       };
     }) as [FighterSnapshot, FighterSnapshot];
     return { phase: this.phase, paused: this.paused, round: this.round, clockMs: Math.max(0, this.clock), fighters: fs, result: this.result };

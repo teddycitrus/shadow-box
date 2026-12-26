@@ -1,458 +1,341 @@
 import * as THREE from 'three';
-import { RULES } from '../../../shared/rules.ts';
-import { other, type DefenseState, type LobbyPlayer, type MatchEvent, type MatchSnapshot, type Slot, type Stance, type WirePose } from '../../../shared/types.ts';
+import { answer, Cue, Reticle, wordFor, Words, type Answer } from '../ui/reticle.ts';
+import { defenseOf } from '../../../shared/hit.ts';
+import { ROSTER, type FighterId } from '../../../shared/roster.ts';
+import { RULES, punchKind } from '../../../shared/rules.ts';
+import { NEUTRAL, other, type Body, type LandEvent, type MatchEvent, type MatchSnapshot, type Slot, type Target } from '../../../shared/types.ts';
 import { sound } from '../audio/sound.ts';
-import { CONFIG } from '../config.ts';
 import type { MatchLink } from '../net/link.ts';
-import { ProceduralAvatar, type Avatar } from '../scene/avatar.ts';
-import { FirstPersonGloves, Sparks } from '../scene/fp.ts';
+import { LEVELS, type Level } from '../practice/styles.ts';
+import type { ArenaId } from '../scene/arena.ts';
+import { ConditionTracker } from '../scene/condition.ts';
+import type { Fighter3D } from '../scene/contracts.ts';
+import { RiggedFighter } from '../scene/fighter.ts';
+import { FirstPersonArms, Sparks } from '../scene/fp.ts';
 import { Stage } from '../scene/stage.ts';
-import { KEY_HELP, type InputSource } from '../tracking/input.ts';
-import type { TeachStatus } from '../tracking/teach.ts';
-import { commonEvent } from '../ui/announce.ts';
-import { button, flag, go, h, setText, setWidth } from '../ui/dom.ts';
-import { Hud } from '../ui/hud.ts';
-import { tuner } from '../ui/tuner.ts';
+import type { InputSource } from '../tracking/input.ts';
 import type { SessionLog } from '../tracking/session.ts';
-import { WebcamBox } from '../ui/webcam.ts';
+import { commonEvent } from '../ui/announce.ts';
 import { initialNotice, noticeCopy, noticeDebug, noticeIssue, stepNotice } from '../ui/camera-notice.ts';
+import { button, flag, go, h } from '../ui/dom.ts';
+import { Hud } from '../ui/hud.ts';
+import { markBeaten, Setup } from '../ui/setup.ts';
+import { WebcamBox } from '../ui/webcam.ts';
 
-const EYE = new THREE.Vector3(0, 1.58, 0.8);
-const RESULTS_MS = 8_000;
-const OPP_Z = -0.95;
+const EYE = new THREE.Vector3(0, 1.6, 0.62);
+const OPP_Z = -0.62;
+/** The hardest punch in the game, for scaling reactions (a countered uppercut to the head). */
+const MAX_DAMAGE = 13;
 
 export interface PlayerOptions {
   practice: boolean;
   code?: string;
+  opponent?: FighterId;
+  level?: Level;
+  arena?: ArenaId;
 }
 
 /** First-person fight view for a player, used by both practice and online matches. */
 export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSource, opts: PlayerOptions): { setSlot(s: Slot | null): void } {
   let mySlot: Slot = link.slot ?? 0;
+  let foeId: FighterId = opts.opponent ?? 'reed';
   const names = (): [string, string] => {
-    const n: [string, string] = ['Red', 'Blue'];
-    n[mySlot] = 'You';
-    n[other(mySlot)] = opts.practice ? 'Bot' : 'Opponent';
+    const n: [string, string] = ['You', 'You'];
+    n[other(mySlot)] = ROSTER[foeId].short;
     return n;
   };
 
   const host = h('div', { class: 'stage' });
   app.append(host);
-  const stage = new Stage(host);
+  const stage = new Stage(host, { arena: opts.arena ?? (opts.practice ? 'gym' : 'grand'), firstPerson: true });
   const hud = new Hud(names());
-  app.append(hud.root);
+  const reticle = new Reticle();
+  const words = new Words();
+  const cue = new Cue(LEVELS[opts.level ?? 'normal'].lock, opts.level !== 'hard');
+  app.append(hud.root, reticle.root, words.root, cue.root);
 
-  const opp: Avatar = new ProceduralAvatar('blue');
-  opp.object.position.set(0, 0, OPP_Z);
-  stage.scene.add(opp.object);
-  const gloves = new FirstPersonGloves();
-  stage.camera.add(gloves.object);
+  let foe: Fighter3D | null = null;
+  let loading: FighterId | null = null;
+  const loadFoe = async (id: FighterId) => {
+    if (loading === id) return;
+    loading = foeId = id;
+    hud.setNames(names());
+    const f = await RiggedFighter.load(id, mySlot === 0 ? 'blue' : 'red');
+    if (loading !== id) return;
+    if (foe) stage.scene.remove(foe.object);
+    foe = f;
+    f.object.position.set(0, 0, OPP_Z);
+    stage.scene.add(f.object);
+  };
+  void loadFoe(foeId);
+
+  const arms = new FirstPersonArms();
+  stage.camera.add(arms.object);
   const sparks = new Sparks();
   stage.scene.add(sparks.object);
-  stage.camera.position.copy(EYE);
-  stage.camera.lookAt(0, 1.4, OPP_Z);
+  stage.cameraBase.position.copy(EYE);
+  stage.cameraBase.target.set(0, 1.45, OPP_Z);
 
-  const keysHelp = h('div', { class: 'keyhelp' }, ...KEY_HELP.map(([k, v]) => h('div', {}, h('kbd', {}, k), ' ', v)));
-  const webcam = new WebcamBox(input.video, input.kind === 'keys' ? keysHelp : undefined);
-  app.append(webcam.root);
+  const webcam = new WebcamBox(input.video);
+  if (input.video) app.append(webcam.root);
 
-  // Lobby / setup panel.
-  let stance: Stance = 'orthodox';
-  let ready = false;
-  const status = h('div', { class: 'calib-msg' }, 'Starting camera...');
-  const progress = h('div', { class: 'progress' }, h('i'));
-  const readyBtn = button('Ready', () => {
-    ready = !ready;
-    if (!sound.muted) void sound.unlock().then(() => sound.startCrowd());
-    sendReady();
-  }, 'primary');
-  const stanceBtn = button('Stance: Orthodox', () => {
-    stance = stance === 'orthodox' ? 'southpaw' : 'orthodox';
-    stanceBtn.textContent = `Stance: ${stance === 'orthodox' ? 'Orthodox' : 'Southpaw'}`;
-    input.stance = stance;
-    sendReady();
+  const setup = new Setup(input, {
+    practice: opts.practice, code: opts.code, title: opts.practice ? `Against ${ROSTER[foeId].name}` : 'Fight lobby',
+    onReady(ready, stance, fighter) {
+      if (ready && !sound.muted) void sound.unlock().then(() => sound.startCrowd());
+      link.ready(ready, input.calibrated, stance, fighter);
+    },
   });
-  const recal = button('Recalibrate', () => {
-    input.recalibrate();
-    ready = false;
-    sendReady();
-  });
-  const reteach = button('Teach my punches', () => {
-    input.reteach();
-    ready = false;
-    sendReady();
-  });
-  const skipTeach = button('Skip, use defaults', () => input.skipTeach(), 'ghost');
-  const learnedNote = h('div', { class: 'learned' });
-  const weakNote = h('div', { class: 'learned weak' });
-  const teachBox = h('div', { class: 'teach' });
-  webcam.root.append(teachBox);
-  const players = h('div', { class: 'players' });
-  const share = h('div', { class: 'share' });
-  if (opts.code) {
-    const copyRow = (label: string, path: string) => {
-      const url = `${location.origin}${path}`;
-      const copy = button('Copy', () => {
-        void navigator.clipboard.writeText(url);
-        copy.textContent = 'Copied';
-        setTimeout(() => (copy.textContent = 'Copy'), 1500);
-      });
-      return h('div', { class: 'copyrow' }, h('span', {}, label), h('code', { class: 'linkpath', title: url }, path), copy);
-    };
-    share.append(
-      h('div', { class: 'code' }, opts.code),
-      copyRow('Send to opponent', `/join/${opts.code}`),
-      copyRow('Send to viewers', `/watch/${opts.code}`),
-    );
-  }
-  const lobby = h('div', { class: 'panel lobby' },
-    h('h2', {}, opts.practice ? 'Practice' : 'Fight lobby'),
-    share,
-    h('div', { class: 'calib' }, status, progress, learnedNote, weakNote),
-    players,
-    h('div', { class: 'row' }, stanceBtn, input.kind === 'camera' ? recal : null),
-    input.kind === 'camera' ? h('div', { class: 'row' }, reteach, skipTeach) : null,
-    h('div', { class: 'row ready-row' }, readyBtn),
-    h('p', { class: 'hint' }, input.kind === 'keys'
-      ? 'Keyboard mode. Press Ready to start.'
-      : 'Laptop at chest height, 1.5 to 2 m away, light in front of you. Hold your guard for 2 seconds to calibrate.'),
-    button('Back to title', () => go('/'), 'ghost'),
-  );
-  app.append(lobby);
-
+  app.append(setup.root);
   const endPanel = h('div', { class: 'panel end' });
   app.append(endPanel);
 
   const debug = flag('debug') ? h('pre', { class: 'debug' }) : null;
   if (debug) app.append(debug);
   const log = 'log' in input ? (input as { log: SessionLog | null }).log : null;
-  const saveNote = h('span', { class: 'save-note' });
-  const saveSession = async (label: string) => {
-    saveNote.textContent = 'Saving...';
-    const name = await log?.save(label, { stance: input.stance, learned: input.learned });
-    saveNote.textContent = name ? `Saved ${name}` : 'Save failed';
-  };
-  if (log) app.append(h('div', { class: 'panel sessionbar' }, button('Save session', () => void saveSession('play')), saveNote));
-  const rec = flag('record') ? tuner(input) : null;
-  if (rec) {
-    app.append(rec.el);
-    document.body.classList.add('tuning');
+  if (log) {
+    const note = h('span', { class: 'save-note' });
+    app.append(h('div', { class: 'panel sessionbar' }, button('Save session', async () => {
+      note.textContent = 'Saving...';
+      const name = await log.save('play', { stance: input.stance });
+      note.textContent = name ? `Saved ${name}` : 'Save failed';
+    }), note));
   }
 
-  function sendReady(): void {
-    link.ready(ready, input.calibrated, stance);
-    readyBtn.textContent = ready ? 'Waiting...' : 'Ready';
-    readyBtn.classList.toggle('on', ready);
-  }
-
-  // Input to link.
-  let lastDef: DefenseState | null = null;
-  let lastPoseAt = 0;
-  input.onTick = (t) => {
-    const now = performance.now();
-    if (t.pose) {
-      gloves.setPose(t.pose, input.gassed);
-      if (now - lastPoseAt >= 1000 / CONFIG.network.poseHz) {
-        lastPoseAt = now;
-        link.pose(t.pose);
-      }
-    }
-    if (!lastDef || lastDef.guard !== t.defense.guard || lastDef.duck !== t.defense.duck || lastDef.slip !== t.defense.slip) {
-      hud.setDefense(mySlot, t.defense);
-      gloves.setGuard(t.defense.guard);
-      lastDef = t.defense;
-      link.defense(t.defense, now);
-    }
-    for (const p of t.punches) {
-      link.punch({ type: p.type, hand: p.hand, target: p.target }, p.at);
-      if (debug) sentPunch = { name: `${p.type} ${p.target}`, at: now, age: now - p.at, accepted: null, land: null };
-    }
-    rec?.push(t);
-  };
-
-  // Link to view.
   let snap: MatchSnapshot | null = null;
-  /** ?debug=1: the last punch sent to the match, whether it was taken, and how it landed. */
-  let sentPunch: SentPunch | null = null;
-  let hitStopUntil = 0;
-  let pendingPose: WirePose | null = null;
-  let shake = 0;
+  let me: Body = NEUTRAL;
+  let aim: Target = 'head';
+  let foeBody: Body = NEUTRAL;
+  let ans: Answer = 'open';
   let downK = 0;
-  let wasCalibrated = false;
-  let wasTeaching = false;
-  let resultsUntil = 0;
-  let camNotice = initialNotice;
-  let nextNoticeAt = 0;
-  const tmp = new THREE.Vector3();
+  let lastSent = '';
+  const mine = new ConditionTracker(), theirs = new ConditionTracker();
+  const spot = new THREE.Vector3(), tmp = new THREE.Vector3();
+  const fighting = () => snap?.phase === 'round' && !snap.paused;
 
-  let teachKey = '';
-  function renderTeach(ts: TeachStatus): void {
-    // Rebuild only when something but the timer changed, so the result pop animation can play.
-    const key = JSON.stringify([ts.phase, ts.index, ts.step?.id, ts.reps, ts.verify, ts.scores]);
-    if (key === teachKey) {
-      const bar = teachBox.querySelector<HTMLElement>('.teach-time i');
-      if (bar) setWidth(bar, `${(1 - ts.progress) * 100}%`);
-      return;
+  input.onTick = (t) => {
+    me = t.body;
+    aim = t.aim;
+    stage.head.x = t.body.x;
+    stage.head.y = t.body.y;
+    arms.setHands(t.hands);
+    arms.setGuard(t.body.guard === 'high');
+    link.body(t.body, t.t);
+    for (const hand of t.launched) arms.launch(hand);
+    for (const p of t.punches) {
+      const { at, speed, ...punch } = p;
+      const ms = Math.max(40, at + RULES.travelMs[punchKind(p.type)] - performance.now());
+      arms.punch(punch, ms);
+      sound.breathOut(Math.min(1, speed / 18));
+      if (fighting()) link.punch(punch, at);
+      lastSent = `${p.type} ${p.target} speed ${speed.toFixed(1)}, seen ${(performance.now() - at).toFixed(0)} ms ago`;
     }
-    teachKey = key;
-    const timer = h('div', { class: 'teach-time' }, h('i', { style: `width:${(1 - ts.progress) * 100}%` }));
-    if (ts.phase === 'verify' && ts.verify) {
-      const v = ts.verify;
-      status.textContent = `Check ${v.passed} of ${v.moves}`;
-      (progress.firstChild as HTMLElement).style.width = `${v.moves ? (v.passed / v.moves) * 100 : 0}%`;
-      const chips = ts.scores.map((m) => h('i', { class: m.ok >= CONFIG.model.verifyPasses ? 'ok' : m.tries > m.ok ? 'bad' : '', title: m.prompt }));
-      const head = h('div', { class: 'teach-step' }, `Check ${v.passed} / ${v.moves}`);
-      const chipRow = h('div', { class: 'teach-chips' }, ...chips);
-      if (v.result) teachBox.replaceChildren(head, h('div', { class: `teach-result ${v.result.ok ? 'ok' : 'bad'}` }, v.result.text), chipRow, h('div', { class: 'teach-time' }));
-      else teachBox.replaceChildren(head, h('div', { class: 'teach-move' }, v.prompt || 'Ready'), h('div', { class: 'teach-how' }, v.prompt ? 'Throw it once, then back to guard' : 'Get in your guard'), chipRow, timer);
-      return;
-    }
-    if (!ts.step) return;
-    status.textContent = `Teaching ${ts.index + 1} of ${ts.total}`;
-    (progress.firstChild as HTMLElement).style.width = `${(ts.index / ts.total) * 100}%`;
-    const dots = ts.repsNeeded ? Array.from({ length: ts.repsNeeded }, (_, i) => h('i', { class: i < ts.reps ? 'on' : '' })) : [];
-    teachBox.replaceChildren(
-      h('div', { class: 'teach-step' }, `${ts.index + 1} / ${ts.total}`),
-      h('div', { class: 'teach-move' }, ts.step.prompt),
-      h('div', { class: 'teach-how' }, ts.step.how),
-      h('div', { class: 'teach-dots' }, ...dots),
-      timer,
-    );
-  }
-
-  function renderResults(): void {
-    teachKey = '';
-    const right = input.scores.reduce((n, m) => n + m.ok, 0);
-    const tries = input.scores.reduce((n, m) => n + m.tries, 0);
-    teachBox.replaceChildren(
-      h('div', { class: 'teach-step' }, `${right} / ${tries} read right`),
-      h('div', { class: 'teach-move' }, 'Calibrated'),
-      h('div', { class: 'teach-scores' }, ...input.scores.map((m) =>
-        h('div', { class: m.ok >= CONFIG.model.verifyPasses ? 'ok' : 'bad' },
-          h('span', {}, m.wrongTarget ? `${m.prompt} (${m.wrongTarget} at the wrong height)` : m.prompt), h('b', {}, `${m.ok}/${m.tries}`)))),
-    );
-  }
+  };
 
   link.handlers = {
-    lobby(ps: [LobbyPlayer | null, LobbyPlayer | null], spectators: number) {
-      players.replaceChildren(...ps.map((p, i) => {
-        const who = i === mySlot ? 'You' : opts.practice ? 'Bot' : 'Opponent';
-        const st = !p ? 'waiting to join' : !p.connected ? 'disconnected' : p.ready ? 'ready' : p.calibrated ? 'set, not ready' : 'calibrating';
-        return h('div', { class: `pl ${i ? 'blue' : 'red'} ${p?.ready ? 'ok' : ''}` }, h('i', { class: 'corner' }, i ? 'Blue' : 'Red'), h('b', {}, who), h('span', {}, st));
-      }), spectators ? h('div', { class: 'spec' }, `${spectators} watching`) : '');
+    lobby(ps, spectators) {
+      setup.lobby(ps, spectators, mySlot);
+      const them = ps[other(mySlot)];
+      if (them && !opts.practice) void loadFoe(them.fighter);
     },
     state(s, rejoinMs) {
       const first = !snap || snap.phase === 'lobby' || snap.phase === 'ended';
       snap = s;
       hud.setState(s);
-      const me = s.fighters[mySlot];
-      const oppF = s.fighters[other(mySlot)];
-      input.gassed = me.gassed;
-      input.canPunch = s.phase === 'round' && !s.paused && me.status === 'up' && !me.exhausted;
-      opp.setGassed(oppF.gassed);
-      const fighting = s.phase !== 'lobby' && s.phase !== 'ended';
-      document.body.classList.toggle('fighting', fighting || s.phase === 'ended');
-      if (fighting && first) {
+      const my = s.fighters[mySlot];
+      const live = s.phase !== 'lobby' && s.phase !== 'ended';
+      document.body.classList.toggle('fighting', s.phase !== 'lobby');
+      if (live && first) {
         endPanel.classList.remove('on');
         hud.hideBanner();
+        mine.reset();
+        theirs.reset();
+        foe?.reset();
+        foe?.perform('intro');
       }
-      if (me.status === 'down' && s.phase !== 'ended') hud.setSub(`Hold your guard to get up  ${Math.round(me.getUpProgress * 100)}%`);
+      if (my.status === 'down' && s.phase !== 'ended') hud.setSub(`Hold your guard to get up  ${Math.round(my.getUpProgress * 100)}%`);
       else if (s.paused) hud.setSub(`Opponent disconnected. Waiting ${Math.ceil((rejoinMs ?? 0) / 1000)} s for them to rejoin.`);
-      else if (me.exhausted && s.phase === 'round') hud.setSub('Exhausted. Breathe and hold your guard.');
       else if (s.phase === 'break') hud.setSub(`Rest. Round ${s.round + 1} in ${Math.ceil(s.clockMs / 1000)}`);
       else hud.setSub('');
+      hud.setCounter(fighting() ? my.counterMs : 0);
     },
-    pose(slot, p, def) {
+    body(slot, b) {
       if (slot === mySlot) return;
-      opp.setDefense(def);
-      hud.setDefense(slot, def);
-      if (performance.now() < hitStopUntil) pendingPose = p;
-      else opp.setPose(p);
+      foeBody = b;
+      foe?.setDefense(defenseOf(b));
+      foe?.setLean(b.x, b.y);
     },
-    event(ev: MatchEvent) {
-      onEvent(ev);
+    windup(slot, punch, ms) {
+      if (slot === mySlot) return;
+      foe?.windup(punch, ms);
+      cue.show(punch, ms, performance.now());
     },
-    telegraph(slot, hand, k) {
-      if (slot !== mySlot) opp.setTelegraph(hand, k);
+    cancel(slot) {
+      if (slot !== mySlot) cue.hide();
     },
+    event: onEvent,
   };
 
   function onEvent(ev: MatchEvent): void {
     commonEvent(ev, hud, names(), stage.scene);
-    const oppSlot = other(mySlot);
+    const foeSlot = other(mySlot);
     switch (ev.e) {
       case 'throw':
-        if (sentPunch && ev.slot === mySlot && sentPunch.accepted === null) sentPunch.accepted = true;
-        hud.callout(ev.slot, ev.punch);
-        if (ev.slot === mySlot) gloves.punch(ev.punch);
-        else opp.playReaction({ kind: 'throw', punch: ev.punch });
+        if (ev.slot === mySlot) break;
+        // The glove goes for where the head is now; moving away from there is the dodge.
+        spot.copy(stage.camera.position);
+        if (ev.punch.target === 'body') spot.y -= 0.45;
+        spot.z -= 0.12;
+        foe?.punch(ev.punch, ev.ms, spot);
+        if (!opts.practice) cue.show(ev.punch, ev.ms, performance.now());
         break;
       case 'land':
-        if (sentPunch?.accepted && ev.attacker === mySlot && !sentPunch.land) sentPunch.land = `${ev.outcome}${ev.damage ? ` ${ev.damage}` : ''}`;
-        if (ev.attacker === mySlot) {
-          if (ev.outcome === 'hit' || ev.outcome === 'block') {
-            opp.playReaction({ kind: ev.outcome, zone: ev.zone, heavy: ev.damage >= 9 });
-            sparks.spawn(opp.zonePosition(ev.zone, tmp), ev.outcome === 'hit' ? 0xffd27a : 0x9fc6ff, ev.outcome === 'hit' ? 45 : 15, { kind: ev.outcome === 'block' ? 'block' : ev.damage >= 9 ? 'heavy' : 'hit' });
-            if (ev.outcome === 'hit') hitStopUntil = performance.now() + 60;
-          }
-          if (ev.stagger) opp.playReaction({ kind: 'stagger' });
-        } else if (ev.outcome === 'hit' || ev.outcome === 'block') {
-          const heavy = ev.outcome === 'hit' && ev.damage >= 9;
-          if (ev.outcome === 'hit') hud.flash(ev.zone.endsWith('left') ? 'left' : 'right', heavy);
-          hud.marker(ev.zone, ev.outcome);
-          shake = Math.max(shake, ev.outcome === 'hit' ? (heavy ? 0.06 : 0.035) : 0.012);
-          if (ev.stagger) shake = 0.1;
-        }
+        if (ev.attacker === mySlot) landed(ev);
+        else taken(ev);
         break;
       case 'knockdown':
-        if (ev.slot === oppSlot) opp.playReaction({ kind: 'knockdown' });
-        break;
-      case 'roundStart':
-        opp.playReaction({ kind: 'reset' });
+        if (ev.slot === foeSlot) {
+          foe?.knockdown(lastZone);
+          stage.impact({ side: 0, up: 0, strength: 1, kind: 'landed' });
+        }
+        cue.hide();
+        stage.setMood('knockdown');
         break;
       case 'getUp':
-        if (ev.slot === oppSlot) opp.playReaction({ kind: 'getUp' });
+        if (ev.slot === foeSlot) foe?.getUp();
+        stage.setMood(snap?.round === RULES.rounds ? 'final' : 'normal');
         break;
-      case 'matchEnd': {
-        if (log) void saveSession('match');
-        const won = ev.result.winner === mySlot;
-        endPanel.className = `panel end ${ev.result.winner === null ? 'draw' : won ? 'win' : 'lose'}`;
-        endPanel.replaceChildren(
-          h('h2', {}, ev.result.winner === null ? 'Draw' : won ? 'You win' : 'You lose'),
-          h('div', { class: 'row' },
-            opts.practice ? button('Fight again', () => location.reload(), 'primary') : button('Rematch', () => {
-              ready = true;
-              sendReady();
-              endPanel.querySelector('h2')!.textContent = 'Waiting for opponent...';
-            }, 'primary'),
-            button('Title', () => go('/'), 'ghost')),
-        );
-        endPanel.classList.add('on');
+      case 'roundStart':
+        foe?.reset();
+        stage.setMood(ev.round === RULES.rounds ? 'final' : 'normal');
         break;
-      }
+      case 'roundEnd':
+        cue.hide();
+        break;
+      case 'matchEnd':
+        finish(ev.result.winner);
+        break;
     }
   }
 
-  stage.onUpdate((dt, t) => {
-    hud.tick();
-    if (performance.now() >= hitStopUntil) {
-      if (pendingPose) {
-        opp.setPose(pendingPose);
-        pendingPose = null;
-      }
-      opp.update(dt);
-    }
-    gloves.update(dt);
-    sparks.update(dt);
+  let lastZone: LandEvent['zone'] = 'head-left';
 
-    const me = snap?.fighters[mySlot];
-    const down = me?.status === 'down' ? 1 : 0;
-    downK += (down - downK) * Math.min(1, dt * (down ? 2.5 : 1.5));
-    shake *= Math.exp(-dt * 9);
-    const cam = stage.camera;
-    cam.position.set(
-      EYE.x + (Math.random() - 0.5) * shake + Math.sin(t * 1.3) * 0.01,
-      EYE.y - downK * 1.1 + (Math.random() - 0.5) * shake + Math.sin(t * 2.1) * 0.006,
-      EYE.z + downK * 0.4,
+  function landed(ev: LandEvent): void {
+    lastZone = ev.zone;
+    const strength = Math.min(1, ev.damage / MAX_DAMAGE);
+    const at = foe ? foe.zonePosition(ev.zone, tmp) : tmp.set(0, 1.5, OPP_Z);
+    const word = wordFor(ev, true);
+    if (word) words.say(word.text, word.kind, at, stage.camera);
+    arms.contact(ev.outcome);
+    const pan = ev.zone.endsWith('left') ? 0.25 : -0.25;
+    sound.hit({ kind: punchKind(ev.punch.type), target: ev.punch.target, strength: ev.outcome === 'block' ? 0.35 : strength, outcome: ev.outcome, pan, taken: false });
+    if (ev.outcome === 'hit' || ev.outcome === 'block') {
+      foe?.react({ outcome: ev.outcome, zone: ev.zone, punch: ev.punch, strength, stagger: ev.stagger || ev.broke });
+      const hit = ev.outcome === 'hit';
+      sparks.spawn(at, hit ? 0xffd27a : 0x9fc6ff, hit ? 30 : 12, { kind: !hit ? 'block' : strength > 0.55 ? 'heavy' : 'hit' });
+      stage.impact({ side: ev.punch.hand === 'left' ? -1 : 1, up: 0, strength: hit ? strength : 0.2, kind: hit ? 'landed' : 'blocked' });
+      if (hit) theirs.hit(strength, ev.zone, ev.stagger);
+    }
+  }
+
+  function taken(ev: LandEvent): void {
+    const strength = Math.min(1, ev.damage / MAX_DAMAGE);
+    // The right hand of the opponent lands on the player's left.
+    const side = ev.zone.endsWith('left') ? -1 : 1;
+    const word = wordFor(ev, false);
+    if (word) words.say(word.text, word.kind, tmp.set(side * 0.12, stage.camera.position.y - 0.05, stage.camera.position.z - 0.6), stage.camera);
+    sound.hit({ kind: punchKind(ev.punch.type), target: ev.punch.target, strength: ev.outcome === 'block' ? 0.4 : strength, outcome: ev.outcome, pan: side * 0.7, taken: true });
+    if (ev.outcome === 'whiff') return;
+    stage.impact({
+      side: side as -1 | 1, up: punchKind(ev.punch.type) === 'uppercut' ? 1 : ev.punch.target === 'body' ? -0.6 : 0.1,
+      strength: ev.outcome === 'hit' ? Math.max(0.25, strength) : ev.outcome === 'block' ? 0.3 : 0.4,
+      kind: ev.outcome === 'hit' ? 'taken' : ev.outcome === 'block' ? 'blocked' : 'dodged',
+    });
+    if (ev.outcome === 'hit') {
+      mine.hit(strength, ev.zone, ev.stagger);
+      hud.marker(ev.zone, 'hit');
+    } else if (ev.outcome === 'block') hud.marker(ev.zone, 'block');
+  }
+
+  function finish(winner: Slot | null): void {
+    cue.hide();
+    const won = winner === mySlot;
+    if (winner !== null) foe?.perform(won ? 'lose' : 'win');
+    if (won && opts.practice && opts.level) markBeaten(foeId, opts.level);
+    endPanel.className = `panel end ${winner === null ? 'draw' : won ? 'win' : 'lose'}`;
+    endPanel.replaceChildren(
+      h('h2', {}, winner === null ? 'Draw' : won ? 'You win' : 'You lose'),
+      h('div', { class: 'row' },
+        button(opts.practice ? 'Fight again' : 'Rematch', () => {
+          if (!opts.practice) endPanel.querySelector('h2')!.textContent = 'Waiting for opponent...';
+          setup.setReady(true);
+        }, 'primary'),
+        opts.practice ? button('Other opponent', () => go('/practice'), 'ghost') : null,
+        button('Title', () => go('/'), 'ghost')),
     );
-    cam.lookAt(0, 1.32 + downK * 1.6, OPP_Z);
-    gloves.object.visible = downK < 0.5;
+    endPanel.classList.add('on');
+  }
+
+  let camNotice = initialNotice;
+  let nextNoticeAt = 0;
+  stage.onUpdate((dt) => {
+    const now = performance.now();
+    hud.tick();
+    foe?.update(dt);
+    arms.update(dt);
+    sparks.update(dt);
+    cue.update(now);
+
+    const my = snap?.fighters[mySlot], them = snap?.fighters[other(mySlot)];
+    const live = !!snap && snap.phase !== 'lobby';
+    if (my && live) {
+      const c = mine.update(dt, my);
+      stage.setCondition(c);
+      arms.setCondition(c);
+      sound.setCondition(c);
+    }
+    if (them && live) foe?.setCondition(theirs.update(dt, them));
+
+    // Down on the canvas looking up at the lights, or back on the feet.
+    const down = my?.status === 'down' ? 1 : 0;
+    downK += (down - downK) * Math.min(1, dt * (down ? 3 : 1.6));
+    stage.cameraBase.position.set(EYE.x, EYE.y - downK * 1.2, EYE.z + downK * 0.35);
+    stage.cameraBase.target.set(0, 1.45 + downK * 1.4, OPP_Z);
+    arms.object.visible = downK < 0.5;
+
+    if (foe) {
+      ans = answer(aim, foeBody);
+      foe.zonePosition(`${aim}-left`, spot).add(foe.zonePosition(`${aim}-right`, tmp)).multiplyScalar(0.5);
+      reticle.update(!!fighting() && my?.status === 'up' && them?.status === 'up', aim, ans, spot, stage.camera, dt);
+    }
 
     if (input.kind === 'camera') {
-      const s = input.status;
-      const good = input.calibrated;
-      webcam.draw(input.frame, input.video, good);
-      const now = performance.now();
+      webcam.draw(input.frame, input.video, input.calibrated);
       if (now >= nextNoticeAt) {
         nextNoticeAt = now + 1000;
-        camNotice = stepNotice(camNotice, input.health, now);
+        const hl = input.health;
+        if (hl) stage.setTracking(hl);
+        camNotice = stepNotice(camNotice, hl, now);
         const issue = noticeIssue(camNotice);
         webcam.notice(issue && noticeCopy(issue));
       }
-      const ts = input.teach;
-      const teaching = !!ts && !ts.done && !good;
-      if (teaching) {
-        renderTeach(ts);
-      } else if (!good && s) {
-        setText(status, s.stage === 'framing' ? s.message : s.stage === 'hold' ? s.message : 'Calibrated');
-        setWidth(progress.firstChild as HTMLElement, `${s.stage === 'hold' ? s.progress * 100 : 0}%`);
-      } else if (good) {
-        setText(status, 'Calibrated. Throw a few punches to check tracking.');
-        setWidth(progress.firstChild as HTMLElement, '100%');
-      }
-      if (wasTeaching && !teaching && good && input.scores.length) {
-        resultsUntil = performance.now() + RESULTS_MS;
-        renderResults();
-      }
-      wasTeaching = teaching;
-      const showResults = !teaching && performance.now() < resultsUntil;
-      teachBox.classList.toggle('on', teaching || showResults);
-      teachBox.classList.toggle('results', showResults);
-      setText(learnedNote, good ? (input.learned.length ? `Using your own model: ${input.learned.length} punches learned` : 'Using the default rules') : '');
-      const weak = good ? input.scores.filter((m) => m.ok < CONFIG.model.verifyPasses) : [];
-      setText(weakNote, weak.length ? `Read back less reliably: ${weak.map((m) => `${m.prompt} ${m.ok}/${m.tries}`).join(', ')}` : '');
-      reteach.toggleAttribute('disabled', !good);
-      if (skipTeach.hidden !== !teaching) skipTeach.hidden = !teaching;
-      if (good !== wasCalibrated) {
-        wasCalibrated = good;
-        if (!good) ready = false;
-        sendReady();
-      }
-    } else if (!wasCalibrated) {
-      wasCalibrated = true;
-      status.textContent = 'Keyboard mode';
-      sendReady();
     }
-    readyBtn.toggleAttribute('disabled', !input.calibrated);
-    if (debug) {
-      // No throw event within a moment of sending means the match turned the punch down.
-      if (sentPunch && sentPunch.accepted === null && performance.now() - sentPunch.at > 600) sentPunch.accepted = false;
-      debug.textContent = `${debugText(input, snap)}
-${input.health ? `${noticeDebug(camNotice)}\n` : ''}${sentText(sentPunch, snap?.fighters[mySlot] ?? null)}`;
-    }
+    if (!live || snap?.phase === 'ended') setup.update();
+    if (debug) debug.textContent = [
+      `input: ${input.stats}`, `aim ${aim} (${ans})  me ${me.x.toFixed(2)} ${me.y.toFixed(2)} ${me.guard}  them ${foeBody.x.toFixed(2)} ${foeBody.y.toFixed(2)} ${foeBody.guard}`,
+      `last: ${lastSent || '-'}`, noticeDebug(camNotice),
+      snap ? `${snap.phase} ${snap.round}  hp ${snap.fighters.map((f) => f.hp).join('/')}  stamina ${snap.fighters.map((f) => f.stamina.toFixed(0)).join('/')}` : '',
+    ].join('\n');
   });
 
   function setSlot(s: Slot | null): void {
     if (s === null) return;
     mySlot = s;
-    opp.setCornerColor(s === 0 ? 'blue' : 'red');
-    gloves.setCorner(s === 0 ? 'red' : 'blue');
+    foe?.setCorner(s === 0 ? 'blue' : 'red');
+    arms.setCorner(s === 0 ? 'red' : 'blue');
     hud.setNames(names());
   }
   setSlot(mySlot);
   return { setSlot };
 }
 
-interface SentPunch {
-  name: string;
-  at: number;
-  /** How old the punch's peak time was when it was sent, in ms. */
-  age: number;
-  accepted: boolean | null;
-  land: string | null;
-}
-
-function sentText(p: SentPunch | null, me: MatchSnapshot['fighters'][number] | null): string {
-  if (!p) return 'sent: -';
-  const ago = ((performance.now() - p.at) / 1000).toFixed(1);
-  const why = me?.exhausted ? 'exhausted' : me && me.status !== 'up' ? me.status : 'not in a round?';
-  const match = p.accepted === null ? 'waiting' : p.accepted ? `taken, ${p.land ?? 'resolving'}` : `REJECTED (${why})`;
-  return `sent: ${p.name} ${ago}s ago, peak ${p.age.toFixed(0)} ms old  match: ${match}`;
-}
-
-function debugText(input: InputSource, snap: MatchSnapshot | null): string {
-  const d = input.debug;
-  const r = (n: number) => n.toFixed(2);
-  const lines = [`input: ${input.kind} (${input.stats})  calibrated: ${input.calibrated}  stance: ${input.stance}  canPunch: ${input.canPunch}  gassed: ${input.gassed}`];
-  if (!input.calibrated && input.status) lines.push(`calibration: ${input.status.stage} ${'message' in input.status ? input.status.message : ''}`);
-  if (d?.features) {
-    for (const hand of ['left', 'right'] as const) {
-      const f = d.features[hand];
-      lines.push(`${hand.padEnd(5)} reach ${r(f.reach)} elbow ${f.elbow.toFixed(0).padStart(3)} z ${r(f.zAhead)} scale ${r(f.scale)} y ${r(f.y)} head ${r(f.headDist)} v(f/in/up) ${r(f.vFwd)} ${r(f.vIn)} ${r(f.vUp)}`);
-    }
-    lines.push(`head dx ${r(d.features.headDx)} dy ${r(d.features.headDy)}  defense ${JSON.stringify(d.defense)}`);
-    lines.push(`last: ${d.last ?? '-'}`);
-  }
-  if (snap) lines.push(`phase ${snap.phase} round ${snap.round} hp ${snap.fighters.map((f) => f.hp).join('/')} st ${snap.fighters.map((f) => f.stamina.toFixed(0)).join('/')} max ${RULES.maxHp}`);
-  return lines.join('\n');
-}

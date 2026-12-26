@@ -1,3 +1,4 @@
+import type { FighterId } from './roster.ts';
 import type { WireSnapshot } from './wire.ts';
 
 export type Slot = 0 | 1;
@@ -8,7 +9,21 @@ export type Stance = 'orthodox' | 'southpaw';
 export type PunchType = 'jab' | 'cross' | 'leftHook' | 'rightHook' | 'leftUppercut' | 'rightUppercut';
 export type Zone = 'head-left' | 'head-right' | 'body-left' | 'body-right';
 
-/** Sides are from the player's own point of view (their left, their right). */
+export type Guard = 'none' | 'high' | 'low';
+
+/**
+ * Where a fighter's head is and what its hands protect. Offsets are in shoulder widths from where
+ * the fighter stands: x toward the fighter's own left, y down.
+ */
+export interface Body {
+  x: number;
+  y: number;
+  guard: Guard;
+}
+
+export const NEUTRAL: Body = { x: 0, y: 0, guard: 'none' };
+
+/** Defense as shown on screen. Sides are the fighter's own left and right. */
 export interface DefenseState {
   guard: boolean;
   duck: boolean;
@@ -21,24 +36,6 @@ export interface Punch {
   type: PunchType;
   hand: Hand;
   target: Target;
-}
-
-/** Upper-body landmarks sent over the wire, in MediaPipe Pose indices. */
-export const WIRE_LANDMARKS = [0, 7, 8, 11, 12, 13, 14, 15, 16, 19, 20, 23, 24] as const;
-export const W = {
-  nose: 0, lEar: 1, rEar: 2, lShoulder: 3, rShoulder: 4, lElbow: 5, rElbow: 6,
-  lWrist: 7, rWrist: 8, lIndex: 9, rIndex: 10, lHip: 11, rHip: 12,
-} as const;
-
-/**
- * One pose sample. `lm` holds WIRE_LANDMARKS world coordinates (MediaPipe world space,
- * metres, hip-centred, y down, z negative toward the camera) flattened and stored in mm.
- * `off` is the whole-body offset from the calibrated neutral position in shoulder widths x100
- * (x positive toward the player's left, y positive down), which world space cannot express.
- */
-export interface WirePose {
-  lm: number[];
-  off: [number, number];
 }
 
 export type FighterStatus = 'up' | 'down' | 'gettingUp';
@@ -55,6 +52,10 @@ export interface FighterSnapshot {
   count: number;
   getUpProgress: number;
   protectedMs: number;
+  /** Blocked until the stamina ran out: the guard is open for a moment. */
+  guardBroken: boolean;
+  /** Time left to land a counter after making a punch miss. */
+  counterMs: number;
 }
 
 export interface MatchResult {
@@ -74,9 +75,28 @@ export interface MatchSnapshot {
 
 export type Outcome = 'hit' | 'block' | 'dodge' | 'whiff';
 
+/** How a punch was avoided, or why it could not count. */
+export type Miss = 'duck' | 'slip' | 'down';
+
+export interface LandEvent {
+  e: 'land';
+  attacker: Slot;
+  punch: Punch;
+  zone: Zone;
+  outcome: Outcome;
+  damage: number;
+  stagger: boolean;
+  /** Landed in the window opened by dodging. */
+  counter: boolean;
+  /** The defender's guard gave way on this punch. */
+  broke: boolean;
+  miss?: Miss;
+}
+
 export type MatchEvent =
-  | { e: 'throw'; slot: Slot; punch: Punch }
-  | { e: 'land'; attacker: Slot; punch: Punch; zone: Zone; outcome: Outcome; damage: number; stagger: boolean }
+  /** `ms` is how long after the event the punch arrives. */
+  | { e: 'throw'; slot: Slot; punch: Punch; ms: number }
+  | LandEvent
   | { e: 'knockdown'; slot: Slot; n: number }
   | { e: 'count'; slot: Slot; n: number }
   | { e: 'getUp'; slot: Slot }
@@ -91,6 +111,7 @@ export interface LobbyPlayer {
   calibrated: boolean;
   ready: boolean;
   stance: Stance;
+  fighter: FighterId;
 }
 
 export type ClientMsg =
@@ -98,22 +119,19 @@ export type ClientMsg =
   | { t: 'join'; code: string; token?: string }
   | { t: 'watch'; code: string }
   | { t: 'ping'; c: number }
-  | { t: 'ready'; ready: boolean; calibrated: boolean; stance: Stance }
-  /** A pose as `k` (full, flattened; the first after each join) or `dp` (change from the last). `p` is the older plain form. */
-  | { t: 'pose'; p?: WirePose; k?: number[]; dp?: number[] }
+  | { t: 'ready'; ready: boolean; calibrated: boolean; stance: Stance; fighter: FighterId }
   | { t: 'punch'; punch: Punch; at: number }
-  | { t: 'defense'; def: DefenseState; at: number };
+  /** `b` is a Body packed by encodeBody (shared/wire.ts). */
+  | { t: 'body'; b: WireBody; at: number };
+
+export type WireBody = [x: number, y: number, guard: number];
 
 export type ServerMsg =
   | { t: 'joined'; code: string; role: 'player' | 'spectator'; slot: Slot | null; token: string | null }
   | { t: 'error'; msg: string }
   | { t: 'pong'; c: number; s: number }
   | { t: 'lobby'; players: [LobbyPlayer | null, LobbyPlayer | null]; spectators: number }
-  /**
-   * A relayed pose (shared/wire.ts): `k` is a full flattened pose (sent first and to anyone who
-   * joins), `dp` the change from the previous one for that slot. `d` is the packed defense.
-   */
-  | { t: 'pose'; slot: Slot; d: number; k?: number[]; dp?: number[] }
+  | { t: 'body'; slot: Slot; b: WireBody }
   /** `s` is packed by encodeSnapshot (shared/wire.ts); `r` is the rejoin countdown in ms while paused. */
   | { t: 'state'; s: WireSnapshot; r?: number }
   /** `at` is the server time of the event and `id` a sequence number, so every client can play the same audio cue at the same moment. */

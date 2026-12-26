@@ -107,6 +107,24 @@ The fast clips have their own labels, `FAST_REPS` in `scripts/eval-gt.ts`, keyed
 
 On the 8 root punch clips the candidates of the punching hand land within 45 ms of 35 of the 38 hand-checked reps, and two more at 86 ms (a left hook) and 111 ms (a left uppercut); one small body jab (1.66 s) is not found.
 
+## External clips
+
+`tests/fixtures/external/` holds 19 real videos of 12 other people, for testing the pose stage and the classifier together: 12 clips with punches, 1 slip drill and 6 clips of people moving their hands without punching. The videos are git-ignored. `labels.json`, `SOURCES.md` (links, authors, licences, all CC BY) and `fetch.mjs` are tracked.
+
+To rebuild the videos, run `node tests/fixtures/external/fetch.mjs [filter] [--force] [--cache <dir>]`. It needs `yt-dlp` and `ffmpeg` on the PATH, keeps clips that already exist and cuts the same frames every time. YouTube refuses some downloads with HTTP 403, so a rebuild can be partial; keep a copy of the mp4 files.
+
+`labels.json` has 130 punches and 16 ducks and slips, labelled by eye from frame sheets. Per clip:
+
+- `fps` is the frame rate of the file. `effectiveFps` is lower when the source repeats frames; the kitchen webcam really runs at about 15 fps.
+- `mirrored` is true when the picture is flipped. `notes` says when that could not be checked.
+- `kind` is `punches` for every clip with a punch, even if it also has ducks or slips, else `defense` or `negative`.
+- `from` and `to` are the labelled span. A fast hand inside it with no label is not a punch.
+- `punches`: `t` is the time of the frame where the fist is furthest out (`t * fps` is the frame number). For a hook that is the end of the forward swing. `hand` is the person's own hand.
+- `defense`: `from` when the head leaves its place, `to` when it is back. Leans that are part of a punch are not labelled. A slip often dips far enough to read as a duck too.
+- `ignore`: spans that could be read either way, such as slow feints. Score nothing there. `what` is `punch`, `defense` or `both`.
+
+Peak times are good to about 1 frame, 2 in the clips that really run at 15 fps. In a second pass over 49 punches, 48 were within 1 frame, one was 3 frames off at 60 fps, and no punch, hand or type was wrong. The same labeller did both passes, so real errors are probably a little higher.
+
 ## What the tests assert
 
 The "recorded fixtures" block in `tests/classifier.test.ts` loads every `.json` file in `tests/fixtures/` that has a calibration and at least one frame (`loadFixtures` in `scripts/eval-core.ts`). It skips itself when there are none.

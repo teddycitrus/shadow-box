@@ -3,8 +3,8 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { WebSocket } from 'ws';
 import { startServer } from '../server/index.ts';
 import { RULES } from '../shared/rules.ts';
-import type { ClientMsg, DefenseState, FighterSnapshot, MatchEvent, MatchSnapshot, Punch, ServerMsg, Slot } from '../shared/types.ts';
-import { decodeSnapshot } from '../shared/wire.ts';
+import type { Body, ClientMsg, FighterSnapshot, MatchEvent, MatchSnapshot, Punch, ServerMsg, Slot } from '../shared/types.ts';
+import { decodeSnapshot, encodeBody } from '../shared/wire.ts';
 
 /** Server messages with state snapshots decoded, as the client's OnlineLink sees them. */
 type Msg = Exclude<ServerMsg, { t: 'state' }> | { t: 'state'; s: MatchSnapshot; rejoinMs: number | null };
@@ -69,14 +69,14 @@ function latest(c: Client, slot: Slot): FighterSnapshot {
 const serverNow = () => performance.now() + offset;
 const mark = (c: Client) => c.log.length - 1;
 const punch = (p: Punch = UPPERCUT) => a.send({ t: 'punch', punch: p, at: serverNow() });
-const defend = (c: Client, def: Partial<DefenseState>) =>
-  c.send({ t: 'defense', def: { guard: false, duck: false, slip: 'none', ...def }, at: serverNow() });
+const DAMAGE = 8.5;
+const defend = (c: Client, guard: Body['guard']) => c.send({ t: 'body', b: encodeBody({ x: 0, y: 0, guard }), at: serverNow() });
 
 /** Throws uppercuts from A, pacing for stamina, until B is knocked down. */
 async function knockDownB(n: number) {
   for (;;) {
     const s = latest(a, 0);
-    if (s.exhausted || s.stamina < COST + 1) {
+    if (s.stamina < RULES.gassedBelow + COST) {
       await sleep(200);
       continue;
     }
@@ -123,7 +123,7 @@ test('two clients play a match to a KO over the websocket', async () => {
   const pong = a.log[await waitFor(a, (m) => m.t === 'pong' && m.c === t0)];
   if (pong.t === 'pong') offset = pong.s - (t0 + performance.now()) / 2;
 
-  for (const c of [a, b]) c.send({ t: 'ready', ready: true, calibrated: true, stance: 'orthodox' });
+  for (const c of [a, b]) c.send({ t: 'ready', ready: true, calibrated: true, stance: 'orthodox', fighter: 'volkov' });
   await waitFor(a, (m) => m.t === 'state' && m.s.phase === 'countdown');
   await waitFor(a, (m) => m.t === 'state' && m.s.phase === 'round', RULES.countdownMs + 2_000);
   expect(latest(a, 0).stamina).toBe(RULES.maxStamina);
@@ -131,37 +131,35 @@ test('two clients play a match to a KO over the websocket', async () => {
   let since = mark(a);
   punch();
   let land = await event(a, (e) => e.e === 'land', 2_000, since);
-  expect(land.ev).toMatchObject({ outcome: 'hit', damage: 16.5, attacker: 0 });
+  expect(land.ev).toMatchObject({ outcome: 'hit', damage: DAMAGE, attacker: 0 });
   let s = await stateAfter(a, land.i);
-  expect(s.fighters[1].hp).toBe(RULES.maxHp - 16.5);
-  expect(s.fighters[0].stamina).toBe(RULES.maxStamina - COST);
+  expect(s.fighters[1].hp).toBe(RULES.maxHp - DAMAGE);
 
-  defend(b, { guard: true });
-  await sleep(50);
-  const pre = latest(a, 0).stamina;
+  defend(b, 'high');
+  // Past the stagger of the first uppercut, which leaves the guard open.
+  await sleep(RULES.staggerMs);
   since = mark(a);
   punch();
   land = await event(a, (e) => e.e === 'land', 2_000, since);
-  expect(land.ev).toMatchObject({ outcome: 'block', damage: 2.5 });
+  expect(land.ev).toMatchObject({ outcome: 'block', damage: 1.3 });
   s = await stateAfter(a, land.i);
-  expect(s.fighters[1].hp).toBe(81);
-  expect(s.fighters[1].stamina).toBeLessThanOrEqual(RULES.maxStamina - RULES.blockCost - 16.5 * RULES.blockStaminaPerDamage + 1);
-  expect(pre - s.fighters[0].stamina).toBeCloseTo(COST, 0);
+  expect(s.fighters[1].hp).toBeCloseTo(RULES.maxHp - DAMAGE - 1.3);
+  expect(s.fighters[1].stamina).toBeLessThan(RULES.maxStamina);
 
-  defend(b, { guard: false });
-  await sleep(RULES.defenseWindowBeforeMs + 100);
+  defend(b, 'none');
+  await sleep(RULES.guardGraceMs + 100);
   since = mark(a);
   await knockDownB(1);
   expect(latest(a, 1).status).toBe('down');
   await event(a, (e) => e.e === 'count' && e.slot === 1 && e.n === 1, 2_000, since);
 
-  defend(b, { guard: true });
+  defend(b, 'high');
   const up = await event(a, (e) => e.e === 'getUp' && e.slot === 1, RULES.getUpHoldMs[0] + 1_500, since);
   expect(a.log.slice(since, up.i).some((m) => m.t === 'event' && m.ev.e === 'count' && m.ev.n === 2)).toBe(true);
   s = await stateAfter(a, up.i);
   expect(s.fighters[1].hp).toBe(RULES.getUpRestoreHp[0]);
 
-  defend(b, { guard: false });
+  defend(b, 'none');
   await sleep(RULES.getUpAnimMs + RULES.protectAfterGetUpMs + 200);
   expect(latest(a, 1)).toMatchObject({ status: 'up', protectedMs: 0 });
   since = mark(a);

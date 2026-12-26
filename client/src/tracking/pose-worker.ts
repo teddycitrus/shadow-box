@@ -1,34 +1,31 @@
 /**
- * Off-main-thread pose detection for PoseTracker (?worker=1). Runs PoseLandmarker on camera frames
- * that arrive as VideoFrames (a transferred track or MediaStreamTrackProcessor readable) or as
- * ImageBitmaps posted by the page. Latest frame wins: a frame waiting while the model is busy is
- * closed and counted as skipped when a newer one arrives.
+ * Pose detection off the page's thread and off the GPU: MoveNet Lightning (int8) on the CPU through
+ * LiteRT, so drawing the game never delays a camera frame and tracking never delays a drawn one.
+ * Camera frames arrive as VideoFrames (a transferred track or a MediaStreamTrackProcessor stream)
+ * or as ImageBitmaps posted by the page. The newest frame wins; one still waiting when a newer one
+ * arrives is dropped and counted.
  */
-import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
-import type { PoseModel } from './pose.ts';
+import { loadAndCompile, loadLiteRt, Tensor, type CompiledModel } from '@litertjs/core';
+import { cropRgb, cropYuv, fullCrop, nextCrop, toPoints, type Crop, type YuvLayout } from './crop.ts';
+import { JOINTS, type Joint, type Pt } from './keypoints.ts';
 
 export type ToWorker =
   /** `base` is the absolute app base URL; `origin` is the page's performance.timeOrigin. */
-  | { type: 'init'; base: string; model: PoseModel; origin: number }
-  | { type: 'model'; model: PoseModel }
+  | { type: 'init'; base: string; origin: number; threads: number }
   | { type: 'track'; track: MediaStreamTrack }
   | { type: 'readable'; readable: ReadableStream<VideoFrame> }
   /** `t` is already on the page's performance.now() clock. */
-  | { type: 'frame'; bitmap: ImageBitmap; t: number; aspect: number }
+  | { type: 'frame'; bitmap: ImageBitmap; t: number }
   | { type: 'stop' };
 
 export type FromWorker =
-  | { type: 'ready'; delegate: 'GPU' | 'CPU'; mstp: boolean }
-  | { type: 'loaded'; ok: true; delegate: 'GPU' | 'CPU' }
-  | { type: 'loaded'; ok: false; message: string }
+  | { type: 'ready'; threads: number; mstp: boolean }
   | { type: 'source'; ok: boolean; message?: string }
   /**
-   * `lms` holds image then world landmarks, 4 floats each (x, y, z, visibility), or null when no
-   * pose was found. `skipped` counts frames closed unprocessed since the previous result.
+   * `pts` holds x, y, confidence per joint in JOINTS order, or null when nobody is in view.
+   * `skipped` counts frames dropped unprocessed since the previous result.
    */
-  | { type: 'result'; t: number; aspect: number; detectMs: number; skipped: number; lms: Float32Array | null }
-  /** A posted bitmap was closed without detection (model loading), so the page may send the next. */
-  | { type: 'dropped' }
+  | { type: 'result'; t: number; detectMs: number; skipped: number; pts: Float32Array | null }
   | { type: 'error'; message: string };
 
 interface Scope {
@@ -43,10 +40,8 @@ const scope = globalThis as unknown as Scope;
 const MSTP = (globalThis as { MediaStreamTrackProcessor?: Processor }).MediaStreamTrackProcessor;
 
 /**
- * tasks-vision loads its classic wasm loader (vision_wasm_internal.js, which declares a global
- * `var ModuleFactory`) with importScripts, which throws in module workers. This stand-in fetches
- * the script synchronously and runs it with indirect eval, so it runs as global code and its
- * globals land on self just as importScripts would leave them.
+ * LiteRT loads its classic wasm loader with importScripts, which throws in module workers. This
+ * stand-in fetches the script synchronously and runs it as global code.
  */
 scope.importScripts = (...urls: string[]) => {
   for (const url of urls) {
@@ -58,119 +53,113 @@ scope.importScripts = (...urls: string[]) => {
   }
 };
 
-interface Pending {
-  img: VideoFrame | ImageBitmap;
-  t: number;
-  aspect: number;
-  bitmap: boolean;
-}
+/** MoveNet Lightning's input size. */
+const N = 192;
+/** Below this mean confidence of nose and shoulders nobody is in view. */
+const MIN_SEEN = 0.25;
 
-let fileset: Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>> | null = null;
-let base = '/';
-let lm: PoseLandmarker | null = null;
-let switching = false;
+let model: CompiledModel | null = null;
 let stopped = false;
-let pending: Pending | null = null;
+let busy = false;
+let pending: { img: VideoFrame | ImageBitmap; t: number } | null = null;
 let skipped = 0;
-let lastTs = -Infinity;
-/** Page clock minus worker clock, in ms. */
+let crop: Crop | null = null;
 let clockOff = 0;
-/** Smallest seen (arrival minus frame timestamp), for frames whose timestamps use another clock. */
 let capOff = Infinity;
 let track: MediaStreamTrack | null = null;
 let reader: ReadableStreamDefaultReader<VideoFrame> | null = null;
-const tick = new MessageChannel();
-tick.port1.onmessage = () => process();
+const input = new Uint8Array(N * N * 3);
+let raw = new Uint8Array(0);
+let canvas: OffscreenCanvas | null = null;
 
 const post = (m: FromWorker, transfer: Transferable[] = []) => scope.postMessage(m, transfer);
 const pageNow = () => performance.now() + clockOff;
 
-/** Same options as PoseTracker.opts on the page; keep the two in sync. */
-function opts(model: PoseModel, delegate: 'GPU' | 'CPU') {
-  return {
-    baseOptions: { modelAssetPath: `${base}models/pose_landmarker_${model}.task`, delegate },
-    runningMode: 'VIDEO' as const,
-    numPoses: 1,
-    minPoseDetectionConfidence: 0.5,
-    minPosePresenceConfidence: 0.5,
-    minTrackingConfidence: 0.5,
-    ...(delegate === 'GPU' && typeof OffscreenCanvas !== 'undefined' ? { canvas: new OffscreenCanvas(1, 1) } : {}),
-  };
-}
-
-/** Creates the landmarker for a model, GPU first with a CPU fallback, and swaps it in. */
-async function load(model: PoseModel): Promise<'GPU' | 'CPU'> {
-  let next: PoseLandmarker;
-  let delegate: 'GPU' | 'CPU';
-  try {
-    next = await PoseLandmarker.createFromOptions(fileset!, opts(model, 'GPU'));
-    delegate = 'GPU';
-  } catch {
-    next = await PoseLandmarker.createFromOptions(fileset!, opts(model, 'CPU'));
-    delegate = 'CPU';
-  }
-  lm?.close();
-  lm = next;
-  return delegate;
-}
-
-function drop(p: Pending): void {
-  p.img.close();
-  if (p.bitmap) post({ type: 'dropped' });
-}
-
-function offer(p: Pending): void {
-  if (stopped || !lm || switching) return drop(p);
+function offer(img: VideoFrame | ImageBitmap, t: number): void {
+  if (stopped || !model) return img.close();
   if (pending) {
-    drop(pending);
+    pending.img.close();
     skipped++;
   }
-  pending = p;
-  // A message task rather than setTimeout, which clamps to 4 ms once timers nest.
-  tick.port2.postMessage(0);
+  pending = { img, t };
+  if (!busy) void run();
 }
 
-function process(): void {
-  const p = pending;
-  pending = null;
-  if (!p) return;
-  if (stopped || !lm || switching) return drop(p);
-  // MediaPipe needs strictly increasing timestamps.
-  const t = Math.max(p.t, lastTs + 1);
-  lastTs = t;
-  const t0 = performance.now();
-  let res: ReturnType<PoseLandmarker['detectForVideo']>;
-  try {
-    res = lm.detectForVideo(p.img, t);
-  } catch (e) {
-    post({ type: 'error', message: `detectForVideo: ${String(e)}` });
-    return;
-  } finally {
-    p.img.close();
-  }
-  const detectMs = performance.now() - t0;
-  const img = res.landmarks[0];
-  const world = res.worldLandmarks[0];
-  let lms: Float32Array | null = null;
-  if (img && world) {
-    lms = new Float32Array((img.length + world.length) * 4);
-    let i = 0;
-    for (const q of [...img, ...world]) {
-      lms[i++] = q.x;
-      lms[i++] = q.y;
-      lms[i++] = q.z;
-      lms[i++] = q.visibility ?? 1;
+async function run(): Promise<void> {
+  busy = true;
+  while (pending && !stopped) {
+    const { img, t } = pending;
+    pending = null;
+    try {
+      await detect(img, t);
+    } catch (e) {
+      post({ type: 'error', message: `detect: ${String(e)}` });
     }
   }
-  post({ type: 'result', t, aspect: p.aspect, detectMs, skipped, lms }, lms ? [lms.buffer] : []);
+  busy = false;
+}
+
+/** Copies the crop of a frame into the model's input, reading camera memory directly when the format allows. */
+async function fill(img: VideoFrame | ImageBitmap, c: Crop): Promise<void> {
+  if ('format' in img && img.format) {
+    const f = img.format;
+    const size = img.allocationSize();
+    if (raw.length < size) raw = new Uint8Array(size);
+    const planes = await img.copyTo(raw);
+    const w = img.visibleRect?.width ?? img.codedWidth, h = img.visibleRect?.height ?? img.codedHeight;
+    if (f === 'NV12') {
+      const lay: YuvLayout = { w, h, y: planes[0], u: planes[1], v: { offset: planes[1].offset + 1, stride: planes[1].stride }, uvStep: 2 };
+      return cropYuv(raw, lay, c, N, input);
+    }
+    if (f === 'I420' || f === 'I420A') return cropYuv(raw, { w, h, y: planes[0], u: planes[1], v: planes[2], uvStep: 1 }, c, N, input);
+    if (f.startsWith('RGB') || f.startsWith('BGR')) return cropRgb(raw, w, h, planes[0].stride, f.startsWith('BGR'), c, N, input);
+  }
+  canvas ??= new OffscreenCanvas(N, N);
+  const g = canvas.getContext('2d', { willReadFrequently: true })!;
+  const w = 'displayWidth' in img ? img.displayWidth : img.width, h = 'displayHeight' in img ? img.displayHeight : img.height;
+  const k = N / c.s;
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, N, N);
+  g.drawImage(img, -c.x * k, -c.y * k, w * k, h * k);
+  cropRgb(g.getImageData(0, 0, N, N).data, N, N, N * 4, false, { x: 0, y: 0, s: N }, N, input);
+}
+
+async function detect(img: VideoFrame | ImageBitmap, t: number): Promise<void> {
+  const t0 = performance.now();
+  const w = 'displayWidth' in img ? img.displayWidth : img.width, h = 'displayHeight' in img ? img.displayHeight : img.height;
+  let p: Record<Joint, Pt>;
+  try {
+    const c = crop ?? fullCrop(w, h);
+    await fill(img, c);
+    p = toPoints(await infer(), c, h);
+    crop = nextCrop(p, w, h, crop);
+  } finally {
+    img.close();
+  }
+  const seen = (p.nose.c + p.lShoulder.c + p.rShoulder.c) / 3 >= MIN_SEEN;
+  let pts: Float32Array | null = null;
+  if (seen) {
+    pts = new Float32Array(JOINTS.length * 3);
+    JOINTS.forEach((j, i) => pts!.set([p[j].x, p[j].y, p[j].c], i * 3));
+  }
+  post({ type: 'result', t, detectMs: performance.now() - t0, skipped, pts }, pts ? [pts.buffer] : []);
   skipped = 0;
+}
+
+async function infer(): Promise<Float32Array> {
+  const x = new Tensor(input, [1, N, N, 3]);
+  const res = await model!.run(x);
+  const out = Array.isArray(res) ? res[0] : Object.values(res as Record<string, Tensor>)[0];
+  const a = Float32Array.from(out.toTypedArray() as Float32Array);
+  out.delete();
+  x.delete();
+  return a;
 }
 
 /**
  * Page-clock time of a VideoFrame. Its timestamp is in microseconds on the capture clock; when that
- * already matches performance.now() (as requestVideoFrameCallback's captureTime does) it is used
- * as is, otherwise it is shifted by the smallest delivery delay seen, which keeps the camera's own
- * frame spacing (velocities depend on it) at the cost of a constant offset of a few ms.
+ * already matches performance.now() it is used as is, otherwise it is shifted by the smallest
+ * delivery delay seen, which keeps the camera's own frame spacing (speeds depend on it).
  */
 function frameTime(tsUs: number, at: number): number {
   const ts = tsUs / 1000;
@@ -185,15 +174,21 @@ async function pump(readable: ReadableStream<VideoFrame>): Promise<void> {
   try {
     for (;;) {
       const { value, done } = await r.read();
-      if (done || stopped) {
-        value?.close();
-        return;
-      }
-      offer({ img: value, t: frameTime(value.timestamp, pageNow()), aspect: value.displayWidth / value.displayHeight, bitmap: false });
+      if (done || stopped) return void value?.close();
+      offer(value, frameTime(value.timestamp, pageNow()));
     }
   } catch (e) {
     if (!stopped) post({ type: 'error', message: `frame stream: ${String(e)}` });
   }
+}
+
+async function init(base: string, threads: number): Promise<number> {
+  const n = globalThis.crossOriginIsolated ? threads : 1;
+  await loadLiteRt(`${base}litert/`, { threads: n > 1 });
+  model = await loadAndCompile(`${base}models/movenet_lightning_int8.tflite`, { accelerator: 'wasm', cpuOptions: { numThreads: n } });
+  // The first runs allocate and warm the caches; do them before the player is watching.
+  for (let i = 0; i < 3; i++) await infer();
+  return n;
 }
 
 scope.onmessage = async (e) => {
@@ -201,27 +196,15 @@ scope.onmessage = async (e) => {
   switch (m.type) {
     case 'init':
       clockOff = performance.timeOrigin - m.origin;
-      base = m.base;
       try {
-        fileset = await FilesetResolver.forVisionTasks(`${base}mediapipe/wasm`);
-        post({ type: 'ready', delegate: await load(m.model), mstp: !!MSTP });
+        post({ type: 'ready', threads: await init(m.base, m.threads), mstp: !!MSTP });
       } catch (err) {
         post({ type: 'error', message: `init: ${String(err)}` });
       }
       return;
-    case 'model':
-      switching = true;
-      try {
-        post({ type: 'loaded', ok: true, delegate: await load(m.model) });
-      } catch (err) {
-        post({ type: 'loaded', ok: false, message: String(err) });
-      } finally {
-        switching = false;
-      }
-      return;
     case 'track':
       try {
-        const proc = new MSTP!({ track: m.track, maxBufferSize: 8 });
+        const proc = new MSTP!({ track: m.track, maxBufferSize: 2 });
         track = m.track;
         post({ type: 'source', ok: true });
         void pump(proc.readable);
@@ -235,16 +218,14 @@ scope.onmessage = async (e) => {
       void pump(m.readable);
       return;
     case 'frame':
-      offer({ img: m.bitmap, t: m.t, aspect: m.aspect, bitmap: true });
+      offer(m.bitmap, m.t);
       return;
     case 'stop':
       stopped = true;
-      if (pending) pending.img.close();
+      pending?.img.close();
       pending = null;
       void reader?.cancel().catch(() => {});
       track?.stop();
-      lm?.close();
-      lm = null;
       scope.close();
       return;
   }

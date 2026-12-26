@@ -1,9 +1,10 @@
 import { Match } from '../shared/match.ts';
 import { RULES } from '../shared/rules.ts';
-import { POSE_LEN, applyPoseDelta, cleanPose, encodeDefense, encodeSnapshot, flattenPose, poseDelta, snapshotKey } from '../shared/wire.ts';
+import { FIGHTER_IDS, type FighterId } from '../shared/roster.ts';
+import { decodeBody, encodeBody, encodeSnapshot, snapshotKey } from '../shared/wire.ts';
 import {
-  NO_DEFENSE, other,
-  type ClientMsg, type DefenseState, type LobbyPlayer, type ServerMsg, type Slot, type Stance,
+  other,
+  type ClientMsg, type LobbyPlayer, type ServerMsg, type Slot, type Stance, type WireBody,
 } from '../shared/types.ts';
 
 export interface Conn {
@@ -18,12 +19,13 @@ interface Player {
   calibrated: boolean;
   ready: boolean;
   stance: Stance;
-  def: DefenseState;
-  /** Last pose received from this player, the base its uplink deltas apply to. Reset on attach. */
-  poseIn: number[] | null;
+  fighter: FighterId;
+  /** Last body received, for anyone who joins later. */
+  body: WireBody | null;
   leftAt: number;
 }
 
+const PUNCHES = new Set<string>(['jab', 'cross', 'leftHook', 'rightHook', 'leftUppercut', 'rightUppercut']);
 const ACTIVE = new Set(['countdown', 'round', 'break']);
 /** Snapshot rate cap, and the longest gap between snapshots while a match runs. */
 const STATE_MS = 100;
@@ -45,8 +47,6 @@ export class Room {
   private lastCheck = -Infinity;
   private lastKey = '';
   private seq = 1;
-  /** Last relayed pose per slot, flattened. Every connected receiver holds the same base. */
-  private poses: [number[] | null, number[] | null] = [null, null];
 
   constructor(readonly code: string, private now: () => number) {
     this.lastActivity = now();
@@ -74,7 +74,7 @@ export class Room {
     if (free < 0) return null;
     this.players[free] = {
       token: randomHex(12), conn: null, calibrated: false, ready: false,
-      stance: 'orthodox', def: NO_DEFENSE, poseIn: null, leftAt: 0,
+      stance: 'orthodox', fighter: free === 0 ? 'ortega' : 'reed', body: null, leftAt: 0,
     };
     return this.attach(free as Slot, conn);
   }
@@ -82,13 +82,12 @@ export class Room {
   private attach(slot: Slot, conn: Conn): Slot {
     const p = this.players[slot]!;
     p.conn = conn;
-    p.poseIn = null;
     conn.send({ t: 'joined', code: this.code, role: 'player', slot, token: p.token });
     if (this.match?.paused && this.players.every((x) => x?.conn)) this.match.resume(this.now());
     this.sendLobby();
     this.sendState(true);
     this.catchUp(conn);
-    this.sendPoses(conn, other(slot));
+    this.sendBody(conn, other(slot));
     return slot;
   }
 
@@ -98,14 +97,13 @@ export class Room {
     this.sendLobby();
     this.sendState(true);
     this.catchUp(conn);
-    this.sendPoses(conn, 0);
-    this.sendPoses(conn, 1);
+    this.sendBody(conn, 0);
+    this.sendBody(conn, 1);
   }
 
-  /** Gives a newcomer the full last pose of a slot, so the deltas that follow apply to it. */
-  private sendPoses(conn: Conn, slot: Slot): void {
-    const k = this.poses[slot];
-    if (k) conn.send({ t: 'pose', slot, k, d: encodeDefense(this.players[slot]?.def ?? NO_DEFENSE) });
+  private sendBody(conn: Conn, slot: Slot): void {
+    const b = this.players[slot]?.body;
+    if (b) conn.send({ t: 'body', slot, b });
   }
 
   /** Replays the event a late joiner needs to show the right screen (pause banner or result). */
@@ -135,29 +133,23 @@ export class Room {
     this.lastActivity = this.now();
     const now = this.now();
     switch (m.t) {
-      case 'pose': {
-        const cur = readPose(m, p.poseIn);
-        if (!cur) return;
-        p.poseIn = cur;
-        // Relayed as a delta from the slot's last relayed pose (the first one in full).
-        const prev = this.poses[slot];
-        this.poses[slot] = cur;
-        const d = encodeDefense(p.def);
-        this.broadcast(prev ? { t: 'pose', slot, dp: poseDelta(cur, prev), d } : { t: 'pose', slot, k: cur, d }, conn);
+      case 'body': {
+        const body = decodeBody(m.b);
+        p.body = encodeBody(body);
+        this.match?.setBody(slot, body, Number(m.at) || now, now);
+        this.broadcast({ t: 'body', slot, b: p.body }, conn);
         break;
       }
-      case 'defense':
-        p.def = m.def;
-        this.match?.setDefense(slot, m.def, m.at, now);
-        break;
       case 'punch':
-        this.match?.punch(slot, m.punch, m.at, now);
+        if (!PUNCHES.has(m.punch?.type)) return;
+        this.match?.punch(slot, { type: m.punch.type, hand: m.punch.hand === 'left' ? 'left' : 'right', target: m.punch.target === 'body' ? 'body' : 'head' }, Number(m.at) || now, now);
         this.flush();
         break;
       case 'ready':
         p.ready = m.ready;
         p.calibrated = m.calibrated;
         p.stance = m.stance === 'southpaw' ? 'southpaw' : 'orthodox';
+        if (FIGHTER_IDS.includes(m.fighter)) p.fighter = m.fighter;
         this.maybeStart();
         this.sendLobby();
         break;
@@ -223,7 +215,7 @@ export class Room {
 
   sendLobby(): void {
     const view = (p: Player | null): LobbyPlayer | null =>
-      p && { connected: !!p.conn, calibrated: p.calibrated, ready: p.ready, stance: p.stance };
+      p && { connected: !!p.conn, calibrated: p.calibrated, ready: p.ready, stance: p.stance, fighter: p.fighter };
     this.broadcast({ t: 'lobby', players: [view(this.players[0]), view(this.players[1])], spectators: this.spectators.size });
   }
 
@@ -241,18 +233,6 @@ export class Room {
   opponentOf(slot: Slot): Player | null {
     return this.players[other(slot)];
   }
-}
-
-/**
- * The flattened pose in a client pose message, or null if it is malformed or is a delta with no
- * base. Only the known fields are read, so extra junk in a message is not fanned out.
- */
-function readPose(m: Extract<ClientMsg, { t: 'pose' }>, base: number[] | null): number[] | null {
-  const ok = (a: unknown): a is number[] => Array.isArray(a) && a.length === POSE_LEN;
-  if (ok(m.k)) return cleanPose(m.k);
-  if (ok(m.dp)) return base ? cleanPose(applyPoseDelta(base, m.dp)) : null;
-  if (Array.isArray(m.p?.lm) && m.p.lm.length === 39) return flattenPose(m.p);
-  return null;
 }
 
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';

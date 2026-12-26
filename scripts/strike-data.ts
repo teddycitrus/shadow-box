@@ -1,8 +1,8 @@
 // Loads every labelled recording as BodyFrames plus ground truth, for the strike evaluations.
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import type { Hand, PunchType } from '../shared/types.ts';
-import { fromPoseFrame, JOINTS, type BodyFrame, type Joint, type Pt } from '../client/src/tracking/keypoints.ts';
-import { handFor } from '../client/src/tracking/teach.ts';
+import { handFor } from '../client/src/tracking/names.ts';
+import { JOINTS, type BodyFrame, type Joint, type Pt } from '../client/src/tracking/keypoints.ts';
 import { FIXTURE_REPS, TEACH_REPS, TEACH_SESSION } from './eval-gt.ts';
 import { PLAY_LABELS } from './play-gt.ts';
 
@@ -32,6 +32,22 @@ const FIXTURE_TYPE: Record<string, PunchType> = {
 };
 const COCO: Record<Joint, number> = { nose: 0, lEar: 3, rEar: 4, lShoulder: 5, rShoulder: 6, lElbow: 7, rElbow: 8, lWrist: 9, rWrist: 10, lHip: 11, rHip: 12 };
 const MP: Record<Joint, number> = { nose: 0, lEar: 7, rEar: 8, lShoulder: 11, rShoulder: 12, lElbow: 13, rElbow: 14, lWrist: 15, rWrist: 16, lHip: 23, rHip: 24 };
+
+interface Lm {
+  x: number;
+  y: number;
+  v: number;
+}
+
+/** A recorded MediaPipe Pose frame as a BodyFrame. */
+function fromPoseFrame(f: { t: number; img: Lm[] }): BodyFrame {
+  const p = {} as Record<Joint, Pt>;
+  for (const j of JOINTS) {
+    const q = f.img[MP[j]];
+    p[j] = { x: q.x, y: q.y, c: q.v };
+  }
+  return { t: f.t, p };
+}
 
 /** The recordings hold 66 landmarks per frame; the evaluations need 11 points, so keep a small copy next to them. */
 function bodyFrames(path: string): BodyFrame[] {

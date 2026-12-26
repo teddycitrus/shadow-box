@@ -1,5 +1,4 @@
-import type { Calibration } from './calibration.ts';
-import type { PoseFrame } from './frame.ts';
+import type { BodyFrame } from './keypoints.ts';
 
 export interface SessionMark {
   t: number;
@@ -10,15 +9,14 @@ export interface SessionMark {
 const MAX_FRAMES = 30 * 120;
 
 /**
- * Dev-only (?debug=1) rolling log of raw frames plus everything the classifier decided, so a
+ * Dev-only (?debug=1) rolling log of raw frames plus every punch that was read, so a
  * real play session can be replayed offline to tune detection. Keeps the last ~2 minutes.
  */
 export class SessionLog {
-  frames: PoseFrame[] = [];
+  frames: BodyFrame[] = [];
   marks: SessionMark[] = [];
-  calibration: Calibration | null = null;
 
-  frame(f: PoseFrame): void {
+  frame(f: BodyFrame): void {
     this.frames.push(f);
     if (this.frames.length > MAX_FRAMES) {
       this.frames.splice(0, this.frames.length - MAX_FRAMES);
@@ -35,7 +33,7 @@ export class SessionLog {
   async save(label: string, extra: Record<string, unknown> = {}): Promise<string | null> {
     if (!this.frames.length) return null;
     const name = `session-${label}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
-    const body = JSON.stringify({ label, calibration: this.calibration, ...extra, marks: this.marks, frames: this.frames });
+    const body = JSON.stringify({ label, ...extra, marks: this.marks, frames: this.frames });
     try {
       const r = await fetch(`/__fixtures/sessions/${name}`, { method: 'POST', body });
       return r.ok ? `tests/fixtures/sessions/${name}` : null;

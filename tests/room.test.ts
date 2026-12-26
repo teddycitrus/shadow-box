@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { RULES } from '../shared/rules.ts';
 import type { ServerMsg } from '../shared/types.ts';
 import { Room, type Conn } from '../server/room.ts';
-import { applyPoseDelta, decodeDefense, decodeSnapshot, encodeDefense, encodeSnapshot, unflattenPose } from '../shared/wire.ts';
+import { decodeBody, decodeSnapshot, encodeBody, encodeSnapshot } from '../shared/wire.ts';
 
 function conn(): Conn & { msgs: ServerMsg[] } {
   const msgs: ServerMsg[] = [];
@@ -16,7 +16,7 @@ function setup() {
   const a = conn(), b = conn();
   room.join(a);
   room.join(b);
-  const ready = { t: 'ready', ready: true, calibrated: true, stance: 'orthodox' } as const;
+  const ready = { t: 'ready', ready: true, calibrated: true, stance: 'orthodox', fighter: 'okafor' } as const;
   return { room, a, b, clock, ready };
 }
 
@@ -30,15 +30,28 @@ describe('room', () => {
     expect(room.match?.phase).toBe('countdown');
   });
 
-  it('relays poses to the opponent and spectators but not the sender', () => {
+  it('relays bodies to the opponent and spectators but not the sender', () => {
     const { room, a, b } = setup();
     const s = conn();
     room.watch(s);
-    const p = { lm: new Array(39).fill(0), off: [0, 0] as [number, number] };
-    room.handle(a, 0, { t: 'pose', p });
-    expect(b.msgs.some((m) => m.t === 'pose')).toBe(true);
-    expect(s.msgs.some((m) => m.t === 'pose')).toBe(true);
-    expect(a.msgs.some((m) => m.t === 'pose')).toBe(false);
+    room.handle(a, 0, { t: 'body', b: [12, -4, 1], at: 0 });
+    expect(b.msgs).toContainEqual({ t: 'body', slot: 0, b: [12, -4, 1] });
+    expect(s.msgs.some((m) => m.t === 'body')).toBe(true);
+    expect(a.msgs.some((m) => m.t === 'body')).toBe(false);
+    const late = conn();
+    room.watch(late);
+    expect(late.msgs).toContainEqual({ t: 'body', slot: 0, b: [12, -4, 1] });
+  });
+
+  it('ignores junk and shares the chosen fighter', () => {
+    const { room, a, b, ready } = setup();
+    room.handle(a, 0, { t: 'body', b: ['x', 1e9, 7], at: 'soon' } as never);
+    expect(b.msgs).toContainEqual({ t: 'body', slot: 0, b: [0, 300, 0] });
+    room.handle(a, 0, ready);
+    room.handle(b, 1, { ...ready, fighter: 'nobody' } as never);
+    const lobby = b.msgs.filter((m) => m.t === 'lobby').at(-1) as Extract<ServerMsg, { t: 'lobby' }>;
+    expect(lobby.players.map((p) => p?.fighter)).toEqual(['okafor', 'reed']);
+    room.handle(a, 0, { t: 'punch', punch: { type: 'headbutt', hand: 'left', target: 'head' }, at: 0 } as never);
   });
 
   it('pauses on disconnect, resumes on rejoin with the token', () => {
@@ -99,48 +112,10 @@ describe('room', () => {
     room.watch(r1);
     room.watch(r2);
     raws[0].length = raws[1].length = 0;
-    const p = { lm: new Array(39).fill(7), off: [1, 2] as [number, number], junk: 'x'.repeat(100) };
-    room.handle(a, 0, { t: 'pose', p });
+    room.handle(a, 0, { t: 'body', b: [1, 2, 0], at: 0, junk: 'x'.repeat(100) } as never);
     expect(raws[0]).toHaveLength(1);
     expect(raws[0][0]).toBe(raws[1][0]);
-    const m = JSON.parse(raws[0][0]) as Extract<ServerMsg, { t: 'pose' }>;
-    expect(m).toEqual({ t: 'pose', slot: 0, k: [...p.lm, 1, 2], d: 0 });
-  });
-
-  it('relays later poses as deltas and gives late joiners the full last pose', () => {
-    const { room, a, b } = setup();
-    const lm = Array.from({ length: 39 }, (_, i) => i * 10);
-    room.handle(a, 0, { t: 'pose', p: { lm, off: [0, 0] } });
-    room.handle(a, 0, { t: 'defense', def: { guard: true, duck: false, slip: 'left' }, at: 0 });
-    const lm2 = lm.map((v, i) => v + (i % 3) - 1);
-    room.handle(a, 0, { t: 'pose', p: { lm: lm2, off: [5, -5] } });
-    const poses = b.msgs.filter((m) => m.t === 'pose') as Extract<ServerMsg, { t: 'pose' }>[];
-    expect(poses[0].k).toEqual([...lm, 0, 0]);
-    const got = unflattenPose(applyPoseDelta(poses[0].k!, poses[1].dp!));
-    expect(got).toEqual({ lm: lm2, off: [5, -5] });
-    expect(decodeDefense(poses[1].d)).toEqual({ guard: true, duck: false, slip: 'left' });
-    const s = conn();
-    room.watch(s);
-    const late = s.msgs.filter((m) => m.t === 'pose') as Extract<ServerMsg, { t: 'pose' }>[];
-    expect(late).toEqual([{ t: 'pose', slot: 0, k: [...lm2, 5, -5], d: poses[1].d }]);
-  });
-
-  it('takes uplink poses as a keyframe then deltas, and needs a new keyframe after a rejoin', () => {
-    const { room, a, b } = setup();
-    const k = Array.from({ length: 41 }, (_, i) => i);
-    const dp = k.map(() => 2);
-    const relayed = () => (b.msgs.filter((m) => m.t === 'pose') as Extract<ServerMsg, { t: 'pose' }>[]);
-    room.handle(a, 0, { t: 'pose', dp });
-    expect(relayed()).toHaveLength(0);
-    room.handle(a, 0, { t: 'pose', k });
-    room.handle(a, 0, { t: 'pose', dp });
-    expect(relayed().map((m) => m.k ?? m.dp)).toEqual([k, dp]);
-    const token = (a.msgs.find((m) => m.t === 'joined') as Extract<ServerMsg, { t: 'joined' }>).token!;
-    room.leave(a);
-    const a2 = conn();
-    room.join(a2, token);
-    room.handle(a2, 0, { t: 'pose', dp });
-    expect(relayed()).toHaveLength(2);
+    expect(JSON.parse(raws[0][0])).toEqual({ t: 'body', slot: 0, b: [1, 2, 0] });
   });
 
   it('sends snapshots only when something visible changes, with a heartbeat', () => {
@@ -168,22 +143,20 @@ describe('room', () => {
 });
 
 describe('wire encoding', () => {
-  it('round-trips snapshots and defense', () => {
+  it('round-trips snapshots and bodies', () => {
     const s = {
       phase: 'round', paused: true, round: 2, clockMs: 12_345,
       fighters: [
-        { hp: 81, stamina: 42.5, gassed: false, exhausted: true, knockdowns: 1, status: 'down', count: 3, getUpProgress: 0.25, protectedMs: 0 },
-        { hp: 100, stamina: 12, gassed: true, exhausted: false, knockdowns: 0, status: 'gettingUp', count: 0, getUpProgress: 0, protectedMs: 900 },
+        { hp: 81, stamina: 42.5, gassed: false, exhausted: true, knockdowns: 1, status: 'down', count: 3, getUpProgress: 0.25, protectedMs: 0, guardBroken: true, counterMs: 0 },
+        { hp: 100, stamina: 12, gassed: true, exhausted: false, knockdowns: 0, status: 'gettingUp', count: 0, getUpProgress: 0, protectedMs: 900, guardBroken: false, counterMs: 450 },
       ],
       result: { kind: 'tko', winner: 1 },
     } as const;
     expect(decodeSnapshot(encodeSnapshot(structuredClone(s) as never))).toEqual(s);
     expect(decodeSnapshot(encodeSnapshot({ ...structuredClone(s), result: { kind: 'draw', winner: null } } as never)).result).toEqual({ kind: 'draw', winner: null });
-    for (const slip of ['none', 'left', 'right'] as const) {
-      for (const guard of [false, true]) {
-        const d = { guard, duck: !guard, slip };
-        expect(decodeDefense(encodeDefense(d))).toEqual(d);
-      }
+    for (const guard of ['none', 'high', 'low'] as const) {
+      const b = { x: -0.42, y: 0.37, guard };
+      expect(decodeBody(encodeBody(b))).toEqual(b);
     }
   });
 });

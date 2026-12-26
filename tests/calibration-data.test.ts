@@ -4,7 +4,6 @@ import {
   validateCalibration, type CalibrationUpload, type Reservoir,
 } from '../shared/calibration-data.ts';
 import { CalibrationStore, MemoryKV, UPLOADS_PER_HOUR, PRIOR_TTL_MS, type ApiRequest } from '../server/data-store.ts';
-import { KnnModel, type Sample } from '../client/src/tracking/model.ts';
 
 const rng = seeded(7);
 const vec = (base: number) => Array.from({ length: FEATURE_COUNT }, (_, i) => base + i * 0.01 + rng() * 0.1);
@@ -275,30 +274,3 @@ function referenceRepresentatives(vs: number[][], k: number, scale: number[], rn
   }
   return [...picked].sort((a, b) => a - b).map((i) => vs[i]);
 }
-
-describe('KnnModel with a prior', () => {
-  const own: Sample[] = [
-    { hand: 'left', label: 'straight', v: vec(0) },
-    { hand: 'left', label: 'straight', v: vec(0.2) },
-    { hand: 'left', label: 'none', v: vec(3) },
-    { hand: 'left', label: 'none', v: vec(3.2) },
-  ];
-
-  it('fills a move the player never taught', () => {
-    const hook = vec(-3);
-    const without = new KnnModel(own, 1, 100);
-    const withPrior = new KnnModel(own, 1, 100, [{ hand: 'left', label: 'hook', v: vec(-3) }]);
-    expect(without.predict('left', hook).label).not.toBe('hook');
-    expect(withPrior.predict('left', hook).label).toBe('hook');
-  });
-
-  it('own samples win over an equally close prior sample', () => {
-    // Along one feature: own straight at distance a, prior hook at a / 1.2 (nearer, but penalized by 1.3).
-    const shift = (v: number[], d: number) => v.map((n, i) => (i === 0 ? n + d : n));
-    const x = shift(own[0].v, 0.3);
-    const m = new KnnModel(own, 1, 100, [{ hand: 'left', label: 'hook', v: shift(x, 0.3 / 1.2) }]);
-    expect(m.predict('left', x).label).toBe('straight');
-    const closer = new KnnModel(own, 1, 100, [{ hand: 'left', label: 'hook', v: shift(x, 0.3 / 1.5) }]);
-    expect(closer.predict('left', x).label).toBe('hook');
-  });
-});

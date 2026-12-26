@@ -1,0 +1,1146 @@
+{
+ "clips": [
+  {
+   "file": "kitchen-webcam.mp4",
+   "fps": 30.0,
+   "effectiveFps": 15,
+   "mirrored": false,
+   "stance": "orthodox",
+   "kind": "punches",
+   "from": 0,
+   "to": 23.367,
+   "punches": [
+    {
+     "t": 3.6,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 3.933,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 4.4,
+     "hand": "left",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 5.467,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 5.867,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 6.367,
+     "hand": "left",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 7.2,
+     "hand": "right",
+     "type": "uppercut",
+     "level": "head"
+    },
+    {
+     "t": 8.633,
+     "hand": "left",
+     "type": "uppercut",
+     "level": "head"
+    },
+    {
+     "t": 9.233,
+     "hand": "right",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 9.8,
+     "hand": "left",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 10.667,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 10.933,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 11.433,
+     "hand": "left",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 12.6,
+     "hand": "right",
+     "type": "unclear",
+     "level": "head"
+    },
+    {
+     "t": 13.133,
+     "hand": "left",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 13.933,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 14.067,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 14.4,
+     "hand": "left",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 15.2,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 15.333,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 15.6,
+     "hand": "left",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 16.467,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 16.567,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 16.833,
+     "hand": "left",
+     "type": "hook",
+     "level": "unclear"
+    },
+    {
+     "t": 17.167,
+     "hand": "right",
+     "type": "uppercut",
+     "level": "head"
+    },
+    {
+     "t": 18.4,
+     "hand": "right",
+     "type": "unclear",
+     "level": "head"
+    },
+    {
+     "t": 18.767,
+     "hand": "left",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 19.1,
+     "hand": "right",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 19.4,
+     "hand": "left",
+     "type": "uppercut",
+     "level": "head"
+    },
+    {
+     "t": 20.467,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 21.133,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 21.5,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 21.767,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 22.133,
+     "hand": "left",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 22.433,
+     "hand": "right",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 22.733,
+     "hand": "left",
+     "type": "uppercut",
+     "level": "head"
+    }
+   ],
+   "defense": [
+    {
+     "from": 6.567,
+     "to": 6.933,
+     "type": "duck"
+    },
+    {
+     "from": 7.9,
+     "to": 8.333,
+     "type": "slipLeft"
+    }
+   ],
+   "ignore": [],
+   "notes": "Laptop webcam, 640x480, dim kitchen, bare hands, about 2 m. Full speed 1-2-3 combos, uppercuts and rolls. Orientation checked on the microwave (controls on the right)."
+  },
+  {
+   "file": "hangout-slips.mp4",
+   "fps": 30.0,
+   "effectiveFps": 24,
+   "mirrored": false,
+   "stance": "orthodox",
+   "kind": "defense",
+   "from": 0,
+   "to": 8.767,
+   "punches": [],
+   "defense": [
+    {
+     "from": 0.6,
+     "to": 1.167,
+     "type": "slipRight"
+    },
+    {
+     "from": 3.467,
+     "to": 3.967,
+     "type": "slipRight"
+    },
+    {
+     "from": 4.967,
+     "to": 5.4,
+     "type": "slipRight"
+    },
+    {
+     "from": 6.433,
+     "to": 6.967,
+     "type": "slipRight"
+    },
+    {
+     "from": 7.633,
+     "to": 8.133,
+     "type": "slipRight"
+    }
+   ],
+   "ignore": [],
+   "notes": "Slip drill. Every slip also dips by 0.6 to 0.9 shoulder widths, so a duck reading at the same time is not wrong. The hand waved to the side at 2.1 to 3 s is not a punch."
+  },
+  {
+   "file": "low-camera-wraps.mp4",
+   "fps": 30.0,
+   "effectiveFps": 30,
+   "mirrored": false,
+   "stance": "orthodox",
+   "kind": "punches",
+   "from": 0,
+   "to": 23.067,
+   "punches": [
+    {
+     "t": 1.633,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 4.1,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 6.6,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 9.1,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 9.867,
+     "hand": "left",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 12.833,
+     "hand": "left",
+     "type": "uppercut",
+     "level": "head"
+    },
+    {
+     "t": 15.8,
+     "hand": "left",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 16.733,
+     "hand": "left",
+     "type": "uppercut",
+     "level": "head"
+    },
+    {
+     "t": 18.9,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 19.867,
+     "hand": "right",
+     "type": "uppercut",
+     "level": "head"
+    },
+    {
+     "t": 20.267,
+     "hand": "left",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 20.6,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 21.667,
+     "hand": "right",
+     "type": "uppercut",
+     "level": "head"
+    },
+    {
+     "t": 22.6,
+     "hand": "right",
+     "type": "hook",
+     "level": "head"
+    }
+   ],
+   "defense": [
+    {
+     "from": 4.333,
+     "to": 4.9,
+     "type": "slipRight"
+    },
+    {
+     "from": 6.833,
+     "to": 7.367,
+     "type": "slipRight"
+    },
+    {
+     "from": 11.667,
+     "to": 12.167,
+     "type": "slipRight"
+    },
+    {
+     "from": 12.267,
+     "to": 13.067,
+     "type": "slipLeft"
+    },
+    {
+     "from": 16.233,
+     "to": 16.933,
+     "type": "slipLeft"
+    },
+    {
+     "from": 19.2,
+     "to": 19.633,
+     "type": "slipRight"
+    },
+    {
+     "from": 21.1,
+     "to": 21.5,
+     "type": "slipRight"
+    }
+   ],
+   "ignore": [
+    {
+     "from": 0.3,
+     "to": 0.9,
+     "what": "punch",
+     "why": "lead fist dropped to the belt, low feint or light body jab"
+    },
+    {
+     "from": 2.8,
+     "to": 3.4,
+     "what": "punch",
+     "why": "same low lead hand"
+    },
+    {
+     "from": 5.3,
+     "to": 5.9,
+     "what": "punch",
+     "why": "same low lead hand"
+    },
+    {
+     "from": 7.9,
+     "to": 8.5,
+     "what": "punch",
+     "why": "same low lead hand"
+    },
+    {
+     "from": 10.6,
+     "to": 11.233,
+     "what": "punch",
+     "why": "same low lead hand"
+    },
+    {
+     "from": 13.6,
+     "to": 14.033,
+     "what": "defense",
+     "why": "small lean while stepping"
+    },
+    {
+     "from": 14.6,
+     "to": 15.1,
+     "what": "punch",
+     "why": "same low lead hand"
+    },
+    {
+     "from": 17.3,
+     "to": 17.767,
+     "what": "both",
+     "why": "small lean, then the low lead hand"
+    }
+   ],
+   "notes": "Camera low and tilted up, red wraps, dim garage. Straight punches to the head end above his own head in the picture. Orientation not verified by text."
+  },
+  {
+   "file": "home-gloves.mp4",
+   "fps": 30.0,
+   "effectiveFps": 30,
+   "mirrored": false,
+   "stance": "southpaw",
+   "kind": "punches",
+   "from": 0,
+   "to": 11.367,
+   "punches": [
+    {
+     "t": 1.267,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 2.433,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 2.733,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 3.333,
+     "hand": "right",
+     "type": "uppercut",
+     "level": "head"
+    },
+    {
+     "t": 4.8,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 5.033,
+     "hand": "right",
+     "type": "straight",
+     "level": "body"
+    },
+    {
+     "t": 6.767,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 7.0,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 7.267,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 7.9,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 8.2,
+     "hand": "left",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 8.767,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 10.933,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 11.167,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    }
+   ],
+   "defense": [
+    {
+     "from": 1.667,
+     "to": 1.9,
+     "type": "duck"
+    },
+    {
+     "from": 2.867,
+     "to": 3.167,
+     "type": "slipRight"
+    }
+   ],
+   "ignore": [
+    {
+     "from": 7.433,
+     "to": 7.733,
+     "what": "defense",
+     "why": "low weight shift after a cross"
+    },
+    {
+     "from": 8.4,
+     "to": 8.567,
+     "what": "defense",
+     "why": "low weight shift after a hook"
+    },
+    {
+     "from": 10.567,
+     "to": 10.8,
+     "what": "punch",
+     "why": "lead glove swung wide and low, feint"
+    }
+   ],
+   "notes": "Virtual sparring at about 1 m, dark gloves, bedroom light. Stance from the uploader title. A knee lift at 0.4 to 0.6 s is not a punch."
+  },
+  {
+   "file": "wall-combos.mp4",
+   "fps": 30.0,
+   "effectiveFps": 30,
+   "mirrored": false,
+   "stance": "orthodox",
+   "kind": "punches",
+   "from": 0,
+   "to": 16.667,
+   "punches": [
+    {
+     "t": 0.133,
+     "hand": "left",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 0.433,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 1.5,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 1.733,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 2.033,
+     "hand": "left",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 2.3,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 3.467,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 3.767,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 4.067,
+     "hand": "left",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 4.3,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 5.433,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 5.633,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 5.933,
+     "hand": "left",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 6.167,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 7.233,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 7.467,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 7.733,
+     "hand": "left",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 8.033,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 9.333,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 9.567,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 9.867,
+     "hand": "left",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 10.167,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 11.333,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 11.567,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 11.867,
+     "hand": "left",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 12.2,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 13.267,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 13.5,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 13.8,
+     "hand": "left",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 14.1,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 15.467,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 16.0,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 16.233,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 16.533,
+     "hand": "left",
+     "type": "hook",
+     "level": "head"
+    }
+   ],
+   "defense": [],
+   "ignore": [],
+   "notes": "Indoor, bare fists, full speed 1-2-3-2 combos aimed about 40 degrees to the side of the camera, a little over the 35 degree target."
+  },
+  {
+   "file": "terrace-straights.mp4",
+   "fps": 25.0,
+   "effectiveFps": 25,
+   "mirrored": false,
+   "stance": "unknown",
+   "kind": "punches",
+   "from": 0,
+   "to": 7.56,
+   "punches": [
+    {
+     "t": 0.16,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 0.56,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 0.96,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 1.36,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 1.76,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 2.16,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 2.52,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 2.96,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 3.32,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 3.76,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 4.12,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 4.52,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 4.92,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 5.32,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 5.72,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 6.12,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 6.48,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 6.92,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 7.28,
+     "hand": "left",
+     "type": "straight",
+     "level": "head"
+    }
+   ],
+   "defense": [],
+   "ignore": [],
+   "notes": "Outdoor, hand-held camera that moves. Bare hands, square stance, steady alternating straights at cardio pace, slower than the other clips."
+  },
+  {
+   "file": "uppercuts-60fps.mp4",
+   "fps": 60.0,
+   "effectiveFps": 60,
+   "mirrored": false,
+   "stance": "southpaw",
+   "kind": "punches",
+   "from": 0,
+   "to": 15.683,
+   "punches": [
+    {
+     "t": 0.867,
+     "hand": "right",
+     "type": "uppercut",
+     "level": "head"
+    },
+    {
+     "t": 2.5,
+     "hand": "right",
+     "type": "uppercut",
+     "level": "head"
+    },
+    {
+     "t": 3.917,
+     "hand": "right",
+     "type": "uppercut",
+     "level": "head"
+    },
+    {
+     "t": 11.883,
+     "hand": "right",
+     "type": "uppercut",
+     "level": "head"
+    },
+    {
+     "t": 13.5,
+     "hand": "right",
+     "type": "uppercut",
+     "level": "head"
+    },
+    {
+     "t": 14.9,
+     "hand": "right",
+     "type": "uppercut",
+     "level": "head"
+    }
+   ],
+   "defense": [],
+   "ignore": [
+    {
+     "from": 8.067,
+     "to": 8.583,
+     "what": "punch",
+     "why": "slow demonstration of the hand position"
+    }
+   ],
+   "notes": "60 fps phone video cropped to the upper body, dark room. Lead uppercuts, fast on the way up with a slow return. Glove text reads the right way round."
+  },
+  {
+   "file": "dorm-webcam.mp4",
+   "fps": 30.0,
+   "effectiveFps": 30,
+   "mirrored": false,
+   "stance": "southpaw",
+   "kind": "punches",
+   "from": 0,
+   "to": 9.567,
+   "punches": [
+    {
+     "t": 0.4,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 0.933,
+     "hand": "right",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 3.433,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 4.033,
+     "hand": "right",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 6.333,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    },
+    {
+     "t": 6.933,
+     "hand": "right",
+     "type": "hook",
+     "level": "head"
+    },
+    {
+     "t": 8.9,
+     "hand": "right",
+     "type": "straight",
+     "level": "head"
+    }
+   ],
+   "defense": [],
+   "ignore": [],
+   "notes": "Laptop webcam in a dorm room, bare hands, a second person sits in the background. Single jabs and wide right hooks. Orientation and stance not verified."
+  },
+  {
+   "file": "neg-dorm-talk.mp4",
+   "fps": 30.0,
+   "effectiveFps": 30,
+   "mirrored": false,
+   "stance": "unknown",
+   "kind": "negative",
+   "from": 0,
+   "to": 14.567,
+   "punches": [],
+   "defense": [],
+   "ignore": [],
+   "notes": "Same webcam as dorm-webcam. Talks with his hands."
+  },
+  {
+   "file": "neg-cap-and-glove.mp4",
+   "fps": 30.0,
+   "effectiveFps": 25,
+   "mirrored": false,
+   "stance": "unknown",
+   "kind": "negative",
+   "from": 0,
+   "to": 16.767,
+   "punches": [],
+   "defense": [],
+   "ignore": [],
+   "notes": "Takes a cap off and on, fixes hair, straps a glove."
+  },
+  {
+   "file": "neg-hands-talk.mp4",
+   "fps": 30.0,
+   "effectiveFps": 25,
+   "mirrored": false,
+   "stance": "unknown",
+   "kind": "negative",
+   "from": 0,
+   "to": 21.967,
+   "punches": [],
+   "defense": [],
+   "ignore": [],
+   "notes": "Talks with wide open-hand gestures."
+  },
+  {
+   "file": "neg-arm-sweeps.mp4",
+   "fps": 30.0,
+   "effectiveFps": 30,
+   "mirrored": true,
+   "stance": "unknown",
+   "kind": "negative",
+   "from": 0,
+   "to": 19.967,
+   "punches": [],
+   "defense": [],
+   "ignore": [],
+   "notes": "Portrait phone video, close. Fast arm sweeps and hand pops across the picture. Shirt text is reversed."
+  },
+  {
+   "file": "neg-arm-wave.mp4",
+   "fps": 60.0,
+   "effectiveFps": 60,
+   "mirrored": false,
+   "stance": "unknown",
+   "kind": "negative",
+   "from": 0,
+   "to": 14.483,
+   "punches": [],
+   "defense": [],
+   "ignore": [],
+   "notes": "60 fps. Arm wave dance lesson, with fast double arm swings at 9.2 to 10.4 s."
+  },
+  {
+   "file": "neg-signing.mp4",
+   "fps": 29.97,
+   "effectiveFps": 30,
+   "mirrored": false,
+   "stance": "unknown",
+   "kind": "negative",
+   "from": 0,
+   "to": 16.583,
+   "punches": [],
+   "defense": [],
+   "ignore": [],
+   "notes": "Sign language, seated, quick two-hand motion in front of the chest and face."
+  }
+ ]
+}

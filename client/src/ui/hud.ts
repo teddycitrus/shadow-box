@@ -1,5 +1,5 @@
 import { RULES } from '../../../shared/rules.ts';
-import type { DefenseState, FighterSnapshot, MatchResult, MatchSnapshot, Punch, Slot, Zone } from '../../../shared/types.ts';
+import type { FighterSnapshot, MatchResult, MatchSnapshot, Slot, Zone } from '../../../shared/types.ts';
 import { clockTick } from './announce.ts';
 import { h, setText, setWidth } from './dom.ts';
 
@@ -11,7 +11,7 @@ const fmt = (ms: number) => {
 /** Top bar (HP, stamina, round clock), centre banners, referee count and hit feedback. */
 export class Hud {
   readonly root = h('div', { class: 'hud' });
-  private bars: { hp: HTMLElement; hpGhost: HTMLElement; st: HTMLElement; stNum: HTMLElement; kd: HTMLElement; box: HTMLElement; name: HTMLElement; def: HTMLElement; call: HTMLElement; callTimer: number; lastHp: number; chain: number; lastCall: number }[] = [];
+  private bars: { hp: HTMLElement; hpGhost: HTMLElement; st: HTMLElement; stNum: HTMLElement; kd: HTMLElement; box: HTMLElement; name: HTMLElement; lastHp: number }[] = [];
   private names: [string, string];
   private clock = h('div', { class: 'clock' }, '1:00');
   private round = h('div', { class: 'round' }, `Round 1 of ${RULES.rounds}`);
@@ -20,8 +20,8 @@ export class Hud {
   private count = h('div', { class: 'count' });
   private sub = h('div', { class: 'subline' });
   private caption = h('div', { class: 'caption' });
-  private flashL = h('div', { class: 'flash left' });
-  private flashR = h('div', { class: 'flash right' });
+  private counterFill = h('i');
+  private counter = h('div', { class: 'counter' }, h('b', {}, 'Counter'), this.counterFill);
   private zones = h('div', { class: 'zones' });
   private snap: MatchSnapshot | null = null;
   private snapAt = 0;
@@ -37,54 +37,30 @@ export class Hud {
       const kd = h('span', { class: 'kd' });
       const name = h('span', {}, names[i]);
       const stNum = h('span', { class: 'stnum' }, '100');
-      const def = h('span', { class: 'defchip' });
-      const call = h('div', { class: 'callout' });
       const box = h('div', { class: `side ${i ? 'blue' : 'red'}` },
         h('div', { class: 'plate' },
           h('div', { class: 'bar hpbar' }, hpGhost, hp),
         ),
-        h('div', { class: 'name' }, h('span', { class: 'plate-name' }, name), kd, def),
+        h('div', { class: 'name' }, h('span', { class: 'plate-name' }, name), kd),
         h('div', { class: 'strow' },
           h('div', { class: 'bar stbar' }, st),
           h('div', { class: 'stlabel' }, h('span', {}, 'Stamina'), stNum),
         ),
-        call,
       );
-      this.bars.push({ hp, hpGhost, st, stNum, kd, box, name, def, call, callTimer: 0, lastHp: RULES.maxHp, chain: 0, lastCall: 0 });
+      this.bars.push({ hp, hpGhost, st, stNum, kd, box, name, lastHp: RULES.maxHp });
       return box;
     };
     for (const z of ['head-left', 'head-right', 'body-left', 'body-right'] as Zone[]) this.zones.append(h('i', { 'data-zone': z }));
     this.root.append(
       h('div', { class: 'topbar' }, side(0), h('div', { class: 'center' }, h('div', { class: 'kobadge', 'aria-hidden': 'true' }, 'KO'), this.clock, this.round, this.pips), side(1)),
-      this.banner, this.count, this.sub, this.caption, this.flashL, this.flashR, this.zones,
+      this.banner, this.count, this.sub, this.caption, this.counter, this.zones,
     );
   }
 
-  /** Shows GUARD / DUCK / SLIP next to a fighter's name. */
-  setDefense(slot: Slot, d: DefenseState): void {
-    const parts = [d.guard && 'Guard', d.duck && 'Duck', d.slip !== 'none' && `Slip ${d.slip}`].filter(Boolean) as string[];
-    const el = this.bars[slot].def;
-    setText(el, parts.join(' + '));
-    el.classList.toggle('on', parts.length > 0);
-  }
-
-  /** Big punch-type callout under a fighter's bars. */
-  callout(slot: Slot, p: Punch): void {
-    const b = this.bars[slot];
-    const names: Record<string, string> = {
-      jab: 'Jab', cross: 'Cross', leftHook: 'Left hook', rightHook: 'Right hook', leftUppercut: 'Left uppercut', rightUppercut: 'Right uppercut',
-    };
-    const now = performance.now();
-    b.chain = now - b.lastCall < 1200 ? b.chain + 1 : 1;
-    b.lastCall = now;
-    b.call.textContent = `${p.target === 'body' ? 'Body ' : ''}${names[p.type]}!`;
-    if (b.chain > 1) b.call.dataset.chain = `x${b.chain}`;
-    else delete b.call.dataset.chain;
-    b.call.classList.remove('on');
-    void b.call.offsetWidth;
-    b.call.classList.add('on');
-    clearTimeout(b.callTimer);
-    b.callTimer = window.setTimeout(() => b.call.classList.remove('on'), 900);
+  /** Shows how long the counter window stays open, or hides it at 0. */
+  setCounter(ms: number): void {
+    this.counter.classList.toggle('on', ms > 0);
+    if (ms > 0) this.counterFill.style.transform = `scaleX(${Math.min(1, ms / RULES.counterWindowMs).toFixed(2)})`;
   }
 
   /** True while the match is paused (late joiners learn this from the snapshot). */
@@ -127,9 +103,9 @@ export class Hud {
     if (f.hp < b.lastHp) this.retrigger(b.box, 'hit');
     b.lastHp = f.hp;
     setWidth(b.st, `${(f.stamina / RULES.maxStamina) * 100}%`);
-    setText(b.stNum, f.exhausted ? 'EXHAUSTED' : f.gassed ? `${Math.round(f.stamina)} GASSED` : String(Math.round(f.stamina)));
+    setText(b.stNum, f.guardBroken ? 'GUARD BROKEN' : f.exhausted ? 'EXHAUSTED' : f.gassed ? 'GASSED' : String(Math.round(f.stamina)));
     b.box.classList.toggle('gassed', f.gassed);
-    b.box.classList.toggle('exhausted', f.exhausted);
+    b.box.classList.toggle('exhausted', f.exhausted || f.guardBroken);
     b.box.classList.toggle('low', hp <= 25);
     setText(b.kd, f.knockdowns ? 'KD '.repeat(f.knockdowns).trim() : '');
     b.kd.classList.toggle('on', f.knockdowns > 0);
@@ -179,14 +155,6 @@ export class Hud {
     this.caption.classList.add('on');
     clearTimeout(this.captionTimer);
     this.captionTimer = window.setTimeout(() => this.caption.classList.remove('on'), 2600);
-  }
-
-  flash(side: 'left' | 'right', heavy: boolean): void {
-    const el = side === 'left' ? this.flashL : this.flashR;
-    el.classList.remove('on', 'heavy');
-    void el.offsetWidth;
-    el.classList.add('on');
-    if (heavy) el.classList.add('heavy');
   }
 
   /** Restarts a one-shot CSS animation class. */

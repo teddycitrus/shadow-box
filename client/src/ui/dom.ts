@@ -26,8 +26,11 @@ export function button(label: string, onClick: () => void, cls = ''): HTMLButton
 export const params = new URLSearchParams(location.search);
 export const flag = (name: string) => params.get(name) === '1';
 
-/** Keeps debug/keys/record flags when navigating. */
-export function go(path: string): void {
-  const keep = ['debug', 'keys', 'record'].filter(flag).map((f) => `${f}=1`).join('&');
-  location.assign(keep ? `${path}?${keep}` : path);
+/** Goes to a page, keeping the debug, keys and replay flags. */
+export function go(path: string, query: Record<string, string> = {}): void {
+  const q = new URLSearchParams();
+  for (const k of ['debug', 'keys', 'replay', 'arena']) if (params.has(k)) q.set(k, params.get(k)!);
+  for (const [k, v] of Object.entries(query)) q.set(k, v);
+  const s = q.toString();
+  location.assign(s ? `${path}?${s}` : path);
 }

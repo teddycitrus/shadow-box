@@ -4,6 +4,7 @@ dist/
 .env.*
 !.env.example
 client/public/mediapipe/
+client/public/litert/
 recordings/
 .claude/
 *.log
@@ -12,3 +13,5 @@ tests/fixtures/sessions/
 data/
 tests/fixtures/video/
 tests/fixtures/fast/*.webm
+tests/fixtures/external/*.mp4
+tests/fixtures/external/*.webm
