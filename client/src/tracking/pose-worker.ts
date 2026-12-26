@@ -7,7 +7,8 @@
  */
 import { loadAndCompile, loadLiteRt, Tensor, type CompiledModel } from '@litertjs/core';
 import { cropRgb, cropYuv, fullCrop, nextCrop, toPoints, type Crop, type YuvLayout } from './crop.ts';
-import { JOINTS, type Joint, type Pt } from './keypoints.ts';
+import { JOINTS, type Joint, type Pt, type Reading } from './keypoints.ts';
+import { shrink, StrikeNet, type Luma } from './strike-net.ts';
 
 export type ToWorker =
   /** `base` is the absolute app base URL; `origin` is the page's performance.timeOrigin. */
@@ -22,7 +23,8 @@ export type FromWorker =
   | { type: 'ready'; threads: number; mstp: boolean }
   | { type: 'source'; ok: boolean; message?: string }
   /**
-   * `pts` holds x, y, confidence per joint in JOINTS order, or null when nobody is in view.
+   * `pts` holds x, y, confidence per joint in JOINTS order, then the strike network's four numbers
+   * for the left and the right hand; null when nobody is in view.
    * `skipped` counts frames dropped unprocessed since the previous result.
    */
   | { type: 'result'; t: number; detectMs: number; skipped: number; pts: Float32Array | null }
@@ -63,6 +65,8 @@ const N = 192;
 const MIN_SEEN = 0.25;
 
 let model: CompiledModel | null = null;
+let net: StrikeNet | null = null;
+let luma: Luma | null = null;
 let stopped = false;
 let busy = false;
 let pending: { img: VideoFrame | ImageBitmap; t: number } | null = null;
@@ -75,6 +79,7 @@ let reader: ReadableStreamDefaultReader<VideoFrame> | null = null;
 const input = new Uint8Array(N * N * 3);
 let raw = new Uint8Array(0);
 let canvas: OffscreenCanvas | null = null;
+let small: OffscreenCanvas | null = null;
 
 const post = (m: FromWorker, transfer: Transferable[] = []) => scope.postMessage(m, transfer);
 const pageNow = () => performance.now() + clockOff;
@@ -113,10 +118,18 @@ async function fill(img: VideoFrame | ImageBitmap, c: Crop): Promise<void> {
     const w = img.visibleRect?.width ?? img.codedWidth, h = img.visibleRect?.height ?? img.codedHeight;
     if (f === 'NV12') {
       const lay: YuvLayout = { w, h, y: planes[0], u: planes[1], v: { offset: planes[1].offset + 1, stride: planes[1].stride }, uvStep: 2 };
+      luma = shrink(raw, w, h, planes[0].offset, planes[0].stride);
       return cropYuv(raw, lay, c, N, input);
     }
-    if (f === 'I420' || f === 'I420A') return cropYuv(raw, { w, h, y: planes[0], u: planes[1], v: planes[2], uvStep: 1 }, c, N, input);
-    if (f.startsWith('RGB') || f.startsWith('BGR')) return cropRgb(raw, w, h, planes[0].stride, f.startsWith('BGR'), c, N, input);
+    if (f === 'I420' || f === 'I420A') {
+      luma = shrink(raw, w, h, planes[0].offset, planes[0].stride);
+      return cropYuv(raw, { w, h, y: planes[0], u: planes[1], v: planes[2], uvStep: 1 }, c, N, input);
+    }
+    if (f.startsWith('RGB') || f.startsWith('BGR')) {
+      // Green alone is close enough to brightness.
+      luma = shrink(raw, w, h, planes[0].offset + 1, planes[0].stride, (i) => raw[i], 4);
+      return cropRgb(raw, w, h, planes[0].stride, f.startsWith('BGR'), c, N, input);
+    }
   }
   canvas ??= new OffscreenCanvas(N, N);
   const g = canvas.getContext('2d', { willReadFrequently: true })!;
@@ -126,6 +139,12 @@ async function fill(img: VideoFrame | ImageBitmap, c: Crop): Promise<void> {
   g.fillRect(0, 0, N, N);
   g.drawImage(img, -c.x * k, -c.y * k, w * k, h * k);
   cropRgb(g.getImageData(0, 0, N, N).data, N, N, N * 4, false, { x: 0, y: 0, s: N }, N, input);
+  // The same for the small grey picture, at twice its size so the averaging is ours.
+  const sh = 240, sw = Math.round((w / h) * sh);
+  if (small?.width !== sw) small = new OffscreenCanvas(sw, sh);
+  const q = small.getContext('2d', { willReadFrequently: true })!;
+  q.drawImage(img, 0, 0, sw, sh);
+  luma = shrink(q.getImageData(0, 0, sw, sh).data, sw, sh, 1, sw * 4, undefined, 4);
 }
 
 async function detect(img: VideoFrame | ImageBitmap, t: number): Promise<void> {
@@ -143,8 +162,13 @@ async function detect(img: VideoFrame | ImageBitmap, t: number): Promise<void> {
   const seen = (p.nose.c + p.lShoulder.c + p.rShoulder.c) / 3 >= MIN_SEEN;
   let pts: Float32Array | null = null;
   if (seen) {
-    pts = new Float32Array(JOINTS.length * 3);
+    pts = new Float32Array(JOINTS.length * 3 + (net && luma ? 8 : 0));
     JOINTS.forEach((j, i) => pts!.set([p[j].x, p[j].y, p[j].c], i * 3));
+    if (net && luma) {
+      const r = net.update(t, p, luma);
+      const pack = (x: Reading) => [x.p, x.straight, x.hook, x.uppercut];
+      pts.set([...pack(r.left), ...pack(r.right)], JOINTS.length * 3);
+    }
   }
   post({ type: 'result', t, detectMs: performance.now() - t0, skipped, pts }, pts ? [pts.buffer] : []);
   skipped = 0;
@@ -190,6 +214,8 @@ async function init(base: string, threads: number): Promise<number> {
   const n = globalThis.crossOriginIsolated ? threads : 1;
   await loadLiteRt(`${base}litert/`, { threads: n > 1 });
   model = await loadAndCompile(`${base}models/movenet_lightning_int8.tflite`, { accelerator: 'wasm', cpuOptions: { numThreads: n } });
+  const weights = await fetch(`${base}models/strike.bin`);
+  if (weights.ok) net = new StrikeNet(await weights.arrayBuffer());
   // The first runs allocate and warm the caches; do them before the player is watching.
   for (let i = 0; i < 3; i++) await infer();
   return n;

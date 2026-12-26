@@ -1,7 +1,7 @@
 import { FIGHTER_IDS, ROSTER, type FighterId } from '../../../shared/roster.ts';
 import type { LobbyPlayer, Slot, Stance } from '../../../shared/types.ts';
 import type { Level } from '../practice/styles.ts';
-import type { InputSource } from '../tracking/input.ts';
+import { KEY_HELP, type InputSource } from '../tracking/input.ts';
 import { button, go, h, setText, setWidth } from './dom.ts';
 
 const LEVEL_NAMES: Record<Level, string> = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
@@ -121,7 +121,9 @@ export class Setup {
         this.setReady(false);
       }) : null),
       h('div', { class: 'row ready-row' }, this.readyBtn),
-      camera ? h('p', { class: 'hint' }, 'Laptop at chest height, 1 to 2 m away, light in front of you. Stand as you would fight.') : null,
+      camera
+        ? h('p', { class: 'hint' }, 'Laptop at chest height, 1 to 2 m away, light in front of you. Stand as you would fight.')
+        : h('div', { class: 'keyhelp' }, ...KEY_HELP.map(([k, v]) => h('div', {}, h('kbd', {}, k), ' ', v))),
       button('Back to title', () => go('/'), 'ghost'),
     );
   }

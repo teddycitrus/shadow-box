@@ -246,7 +246,9 @@ export class PoseTracker {
     }
     const p = {} as Record<Joint, Pt>;
     JOINTS.forEach((j, i) => (p[j] = { x: m.pts![i * 3], y: m.pts![i * 3 + 1], c: m.pts![i * 3 + 2] }));
-    this.onFrame({ t, p }, now);
+    const n = JOINTS.length * 3;
+    const read = (o: number) => ({ p: m.pts![o], straight: m.pts![o + 1], hook: m.pts![o + 2], uppercut: m.pts![o + 3] });
+    this.onFrame(m.pts.length > n ? { t, p, net: { left: read(n), right: read(n + 4) } } : { t, p }, now);
   }
 
   /** Bitmap feed: one copy per new camera frame. */

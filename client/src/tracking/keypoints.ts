@@ -19,6 +19,17 @@ export interface BodyFrame {
   /** Capture time in performance.now() milliseconds. */
   t: number;
   p: Record<Joint, Pt>;
+  /** What the strike network saw in the picture itself; missing for recordings that hold joints only. */
+  net?: Record<Hand, Reading>;
+}
+
+/** What the strike network makes of one hand on one frame. */
+export interface Reading {
+  /** Probability that this hand is being thrown right now. */
+  p: number;
+  straight: number;
+  hook: number;
+  uppercut: number;
 }
 
 export const ARM: Record<Hand, { shoulder: Joint; elbow: Joint; wrist: Joint }> = {

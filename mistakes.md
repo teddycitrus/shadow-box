@@ -16,3 +16,36 @@ Read this before designing a feature or changing a threshold. Add an entry whene
 - **Head or body from fist height.** It depends on camera height and arm length, so the same punch flipped between targets.
 - **Punches that fail silently.** Punches rejected for exhaustion, thrown at a protected opponent, or dodged showed nothing on screen, so they felt like random misses. Rule: every thrown punch shows what happened to it and why.
 - **Draining stamina while guarding.** Camera players rest at guard, so they ended up exhausted for good.
+
+## Animation
+
+- **Measuring the elbow against one fixed "down" direction.** A hand at the cheek lies almost exactly opposite to it, so the elbow plane was undefined in the most common pose and forearms twisted by up to 343 degrees on the way back to the guard. Rule: carry the reference along with the direction of the hand, so it is only undefined for a hand straight behind the back.
+- **Trusting the bend direction of a straight mocap limb.** Knee swivel jumped from -31 to 57 degrees within three frames of a fall while the leg was nearly straight, and the calf jumped 30 cm. Rule: average swivel over time, weighted by how bent the limb is.
+- **Setting a punch's speed only through the speed at the target.** The curve pushed all the travel into the last 60 ms, peaking at 12 to 13 m/s before contact. Rule: keys give the path, a separate clock gives the pace along it.
+- **Capture data as it is for punches.** The CMU boxers throw from the waist, hands low, half a metre from any target. The trunk and hips are worth keeping, the arms are not. Rule: body from the take, hands keyed, feet planted.
+- **Callbacks that read loop variables later.** Every guard loop ran on the last fighter's rhythm and had a seam of 4 to 7 cm. The contact sheets looked fine, the seam number did not. Rule: measure first against last frame for every loop.
+- **Fixed blend times between clips.** 45 ms from a deep duck into a heavy hit moved the head 40 cm in two frames. Rule: the blend time grows with the distance between the poses. Random switching of moves in a test finds these jumps, watching single clips does not.
+- **Pulling the glove onto the target with a weight that reaches 1 before impact.** The miss fell from 1 cm to 0.6 cm, but the glove arrived early and crept: 1.3 m/s at contact instead of 10. Rule: shift the whole path by what is missing at impact.
+- **Planning feet by the ankle.** When the angle of the foot blended differently from its position, the toes went 0.8 cm through the floor. Rule: plan the ball of the foot, derive the ankle.
+- **Driving a held pose from the global clock.** Entering a held duck jumped up to 30 cm to wherever the sway happened to be. Rule: a hold starts its own clock at zero.
+
+## Arenas
+
+- **Boxes, cylinders and capsule people under live lights.** Read as a tech demo at any light setting. Rule: a place needs scanned or modelled clutter, baked bounce light and people with faces; spend triangles on what stands behind the opponent.
+- **Rendering spectators with one bright front light.** 190 W clipped the light pass, so every face in the crowd was flat and 126 frames had to be rendered again at 78 W. Rule: check the histogram of one person before starting an hour of renders.
+- **MakeHuman outfits as they come.** Eight of twelve are the same blue shirt and several print a logo; the stands looked like a staff outing. Shirts are now grey with a tint mask and each seat picks a colour.
+- **Only two standing frames for the standing crowd.** On the rooftop all ninety people filmed with a phone in the same pose. Rule: every group needs at least two calm poses of its own.
+- **Ring lights as narrow spots aimed at the centre.** The canvas was right but ropes, pads and crew at the edge went black, and exposing for the canvas (mean 2.8, wanted 0.92) crushed the stands to 0.003. A soft box over the whole ring plus weaker spots fixed it. Exposure is now set from the canvas in `lib.py`.
+- **Shadow as a plain multiplier on baked light.** Fighters cast dark shadows inside areas that were already in shade. The lightmap is now cut down to the room's remaining light, so a shadow only shows where there was light to block.
+- **A closed gym ceiling at 4.6 m.** The director's overhead camera sits at 7.2 m, above it. Rule: check every camera in `views/cameras.ts` against the geometry; the gym got a roof lantern over the ring.
+- **Uniform crowd phones, halos and light shafts at full strength.** Each looked good alone and burned out the picture together. Rule: tune additive layers last, all switched on.
+
+## Feel
+
+- **Antialiasing the canvas as well as the render target.** With a multisampled target the canvas only ever receives one full-screen quad, yet `antialias: true` on it added about 1 ms a frame at 1080p on the Arc 140V. Turning it off paid for the whole effects pass.
+- **Switching effects on with uniforms inside one big shader.** Direct3D flattens such ifs and runs both sides, so an idle frame paid for all 18 texture reads (0.9 ms). Rule: one compiled variant per level of effects (calm 0.33 ms, worn 0.60 ms, battered 1.0 ms), compiled at start and not during the first hard hit.
+- **Clearing a render target to a colour with alpha 0.** three multiplies the clear colour by its alpha, so the neutral (0.5, 0.5) of the lens drops became 0 and the whole picture slid by 6% whenever a drop was visible. Rule: clear with alpha 1 and store the cover inverted.
+- **A white-out mixed toward white.** It looked like fog. Raising the exposure before clipping reads as a flash. At most one a second, because quick repeats are dangerous for some people.
+- **Double vision and smear over the whole picture.** For half a second after a stagger the opponent could not be read. Rule: the middle of the view stays nearly sharp, everything else may swim.
+- **First-person fists aimed at fixed points of the picture.** The camera looks slightly down, so punches to the head landed on the chest. Rule: aim at a point in the world and follow it while the punch is under way.
+- **Judging the mix by peak level.** The first impact mix had 90% of its energy under 150 Hz and hit the limiter on a light jab, so light and hard punches were equally loud and small speakers played next to nothing. Rule: compare loudness above 200 Hz, and keep a tap at least 8 dB under the hardest punch.

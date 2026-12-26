@@ -1,5 +1,5 @@
 import type { Hand } from '../../../shared/types.ts';
-import { pdist, type Joint, type Pt } from './keypoints.ts';
+import { pdist, type Joint, type Pt, type Reading } from './keypoints.ts';
 
 /** Crop size in pixels, and what it covers in shoulder widths: this wide, with the neck this far below the top. */
 const N = 48;
@@ -17,15 +17,6 @@ export interface Luma {
   data: Uint8Array;
   w: number;
   h: number;
-}
-
-/** What the network makes of one hand on one frame. */
-export interface Reading {
-  /** Probability that this hand is being thrown right now. */
-  p: number;
-  straight: number;
-  hook: number;
-  uppercut: number;
 }
 
 interface Moment {
