@@ -51,6 +51,8 @@
 .arrow.left { transform: translateX(-74px) rotate(135deg); }
 .arrow.right { transform: translateX(74px) rotate(-45deg); }
 .arrow.down { transform: translateY(74px) rotate(45deg); }
+.shield { position: absolute; left: 50%; top: 50%; width: 30px; height: 34px; margin: 56px 0 0 -15px; background: var(--c); clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%); opacity: 0; }
+.cue.shell .shield { opacity: 1; }
 .cue.side .arrow.left, .cue.side .arrow.right, .cue.down .arrow.down { opacity: 1; }
 
 .counter { position: absolute; left: 50%; bottom: 15vh; transform: translateX(-50%); width: 200px; text-align: center; opacity: 0; transition: opacity 90ms; }

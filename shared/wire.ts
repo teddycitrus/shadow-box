@@ -5,7 +5,7 @@ import type { Body, FighterStatus, Guard, MatchSnapshot, Phase, ResultKind, Slot
 const PHASES: readonly Phase[] = ['lobby', 'countdown', 'round', 'break', 'ended'];
 const STATUSES: readonly FighterStatus[] = ['up', 'down', 'gettingUp'];
 const RESULTS: readonly ResultKind[] = ['ko', 'tko', 'decision', 'draw', 'forfeit'];
-const GUARDS: readonly Guard[] = ['none', 'high', 'low'];
+const GUARDS: readonly Guard[] = ['none', 'high', 'low', 'full'];
 /** Furthest head offset a client may claim, in shoulder widths. */
 const MAX_OFFSET = 3;
 

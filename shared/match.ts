@@ -136,8 +136,9 @@ export class Match {
     const g = this.g(this.paused ? this.pausedAt : now);
     const last = f.body.at(-1)!;
     const t = Math.max(last.at, Math.min(this.g(at), g));
-    if (body.guard !== 'high') f.guardStart = null;
-    else if (last.body.guard !== 'high') f.guardStart = t;
+    const up = (b: Body) => b.guard === 'high' || b.guard === 'full';
+    if (!up(body)) f.guardStart = null;
+    else if (!up(last.body)) f.guardStart = t;
     f.body.push({ at: t, body: { ...body } });
     let keep = 0;
     while (keep < f.body.length - 1 && f.body[keep + 1].at < g - 2_000) keep++;
@@ -289,7 +290,7 @@ export class Match {
     if (covered) {
       land.outcome = 'block';
       land.damage = round1(raw * RULES.chipFraction);
-      d.stamina = Math.max(0, d.stamina - (RULES.blockCost + raw * RULES.blockStaminaPerDamage));
+      d.stamina = Math.max(0, d.stamina - (RULES.blockCost + raw * RULES.blockStaminaPerDamage) * (bodyAt(d.body, p.impactAt).guard === 'full' ? RULES.fullGuardCost : 1));
       if (d.stamina === 0) {
         d.exhausted = true;
         d.brokenUntil = p.impactAt + RULES.guardBreakMs;

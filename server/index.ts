@@ -17,7 +17,7 @@ const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
   '.wasm': 'application/wasm', '.task': 'application/octet-stream', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg',
   '.wav': 'audio/wav', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.glb': 'model/gltf-binary',
-  '.woff2': 'font/woff2',
+  '.woff2': 'font/woff2', '.webp': 'image/webp', '.tflite': 'application/octet-stream',
 };
 
 const now = () => performance.now();
@@ -90,6 +90,9 @@ export function startServer(port: number, opts: { tickMs?: number; dataFile?: st
     res.writeHead(200, {
       'Content-Type': TYPES[ext] ?? 'application/octet-stream',
       'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600',
+      // The threaded pose runtime needs shared memory, which browsers only allow on isolated pages.
+      'Cross-Origin-Opener-Policy': 'same-origin',
+      'Cross-Origin-Embedder-Policy': 'require-corp',
     });
     createReadStream(path).pipe(res);
   });

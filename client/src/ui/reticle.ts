@@ -76,19 +76,19 @@ const DODGE: Record<'straight' | 'hook' | 'uppercut', string> = { straight: 'sid
 
 /**
  * Warns of an incoming punch: a ring that closes as it arrives, on the side it comes from, with
- * arrows for the moves that make it miss. It lights up when the punch stops following the head,
+ * arrows for the moves that make it miss, or a shield where only a crouched guard helps. It lights up when the punch stops following the head,
  * which is the moment to move.
  */
 export class Cue {
   private ring = h('i', { class: 'cue-ring' });
-  readonly root = h('div', { class: 'cue', 'aria-hidden': 'true' }, this.ring, h('i', { class: 'arrow left' }), h('i', { class: 'arrow right' }), h('i', { class: 'arrow down' }));
+  readonly root = h('div', { class: 'cue', 'aria-hidden': 'true' }, this.ring, h('i', { class: 'arrow left' }), h('i', { class: 'arrow right' }), h('i', { class: 'arrow down' }), h('i', { class: 'shield' }));
   private at: { from: number; to: number; lock: number } | null = null;
 
   constructor(private lockMs: number, private arrows: boolean) {}
 
   show(p: Punch, ms: number, now: number): void {
     const kind = isStraight(p.type) ? 'straight' : (punchKind(p.type) as 'hook' | 'uppercut');
-    const ways = p.target === 'body' ? (kind === 'hook' ? 'none' : 'side') : DODGE[kind];
+    const ways = p.target === 'body' ? (kind === 'hook' ? 'shell' : 'side') : DODGE[kind];
     // Their right hand comes from the left of the player's screen.
     this.root.className = `cue on ${kind} ${p.target} from-${p.hand === 'right' ? 'left' : 'right'} ${this.arrows ? ways : ''}`;
     this.at = { from: now, to: now + ms, lock: now + ms - this.lockMs };

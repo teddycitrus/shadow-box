@@ -51,9 +51,9 @@ export function evadedDuring(punch: Punch, aim: Body, history: BodySample[], fro
   return null;
 }
 
-/** A high guard stops head punches, a low one body punches. */
+/** A high guard stops head punches, a low one body punches, a full one both. */
 export function covers(guard: Body['guard'], punch: Punch): boolean {
-  return guard === (punch.target === 'head' ? 'high' : 'low');
+  return guard === 'full' || guard === (punch.target === 'head' ? 'high' : 'low');
 }
 
 export function coveredDuring(punch: Punch, history: BodySample[], from: number, to: number): boolean {
@@ -72,7 +72,7 @@ export function rawDamage(punch: Punch, gassed: boolean, counter = false): numbe
 export function defenseOf(b: Body): DefenseState & { low: boolean } {
   const duck = b.y >= RULES.duckDistance;
   const slip = Math.abs(b.x) >= RULES.slipDistance ? (b.x > 0 ? 'left' : 'right') : 'none';
-  return { guard: b.guard === 'high', low: b.guard === 'low', duck, slip };
+  return { guard: b.guard === 'high' || b.guard === 'full', low: b.guard === 'low' || b.guard === 'full', duck, slip };
 }
 
 export function round1(n: number): number {

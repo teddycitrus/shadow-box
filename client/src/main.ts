@@ -96,7 +96,7 @@ function howTo(): HTMLElement {
           h('li', {}, h('b', {}, 'Jab, cross'), 'Slip to either side, or duck.'),
           h('li', {}, h('b', {}, 'Hook'), 'Duck.'),
           h('li', {}, h('b', {}, 'Uppercut'), 'Slip to either side.'),
-          h('li', {}, h('b', {}, 'Guard'), 'Both hands by your face stop any head punch, for some stamina.'),
+          h('li', {}, h('b', {}, 'Guard'), 'Both hands by your face stop head punches. Crouch behind them to cover the body too.'),
         ),
         h('p', { class: 'note' }, 'Make a punch miss and your next one hits half as hard again.'),
       ),

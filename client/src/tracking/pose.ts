@@ -59,6 +59,9 @@ export class PoseTracker {
   private feed: TrackerHealth['feed'] = null;
   private threads = 0;
   private stopped = false;
+  /** Bitmap feed: one frame is with the worker, and the newest one waits its turn here. */
+  private inFlight = false;
+  private waiting: { bitmap: ImageBitmap; t: number } | null = null;
   private presented = -1;
   private lastVideoTime = -1;
   private tracked = new Rate();
@@ -171,7 +174,7 @@ export class PoseTracker {
     const MSTP = (globalThis as { MediaStreamTrackProcessor?: Processor }).MediaStreamTrackProcessor;
     if (track && MSTP) {
       try {
-        const { readable } = new MSTP({ track, maxBufferSize: 2 });
+        const { readable } = new MSTP({ track, maxBufferSize: 1 });
         if ((await this.ask('source', { type: 'readable', readable }, [readable as unknown as Transferable])).ok) return void (this.feed = 'stream');
       } catch {
         // Nor streams; bitmaps below.
@@ -226,6 +229,8 @@ export class PoseTracker {
   private result(m: Extract<FromWorker, { type: 'result' }>): void {
     if (this.stopped) return;
     const now = performance.now();
+    this.inFlight = false;
+    this.next();
     for (let i = 0; i < Math.min(m.skipped, 10); i++) this.skipped.add(now);
     this.tracked.add(now);
     this.detectMs.push(m.detectMs);
@@ -269,12 +274,24 @@ export class PoseTracker {
   }
 
   private send(t: number): void {
-    const w = this.worker;
-    if (!w || this.video.readyState < 2) return;
+    if (!this.worker || this.video.readyState < 2) return;
     createImageBitmap(this.video).then((bitmap) => {
-      if (this.stopped) bitmap.close();
-      else w.postMessage({ type: 'frame', bitmap, t } satisfies ToWorker, [bitmap]);
+      if (this.stopped) return bitmap.close();
+      if (this.waiting) {
+        this.waiting.bitmap.close();
+        this.skipped.add(performance.now());
+      }
+      this.waiting = { bitmap, t };
+      this.next();
     }, () => {});
+  }
+
+  private next(): void {
+    const f = this.waiting;
+    if (!f || this.inFlight || !this.worker) return;
+    this.waiting = null;
+    this.inFlight = true;
+    this.worker.postMessage({ type: 'frame', bitmap: f.bitmap, t: f.t } satisfies ToWorker, [f.bitmap]);
   }
 
   /** Replay frame time: video time in ms plus an offset fixed at the first frame, so it does not depend on machine speed. */

@@ -42,6 +42,8 @@ export const RULES = {
   /** Blocking costs this much stamina plus blockStaminaPerDamage per point of the punch's damage. */
   blockCost: 1.5,
   blockStaminaPerDamage: 0.6,
+  /** Covering head and body at once tires this much faster. */
+  fullGuardCost: 1.6,
   /** A clean body punch takes this much stamina per point of damage. */
   bodyStaminaPerDamage: 1.6,
   guardBreakMs: 1_200,

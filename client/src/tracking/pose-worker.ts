@@ -33,6 +33,7 @@ interface Scope {
   onmessage: ((e: MessageEvent<ToWorker>) => void) | null;
   importScripts: (...urls: string[]) => void;
   close(): void;
+  location: { href: string };
 }
 type Processor = new (init: { track: MediaStreamTrack; maxBufferSize?: number }) => { readable: ReadableStream<VideoFrame> };
 
@@ -41,7 +42,9 @@ const MSTP = (globalThis as { MediaStreamTrackProcessor?: Processor }).MediaStre
 
 /**
  * LiteRT loads its classic wasm loader with importScripts, which throws in module workers. This
- * stand-in fetches the script synchronously and runs it as global code.
+ * stand-in fetches the script synchronously and runs it as global code. The loader starts its
+ * threads from what it takes to be its own address, which inside a worker is this module's, so it
+ * is told the right one.
  */
 scope.importScripts = (...urls: string[]) => {
   for (const url of urls) {
@@ -49,7 +52,8 @@ scope.importScripts = (...urls: string[]) => {
     x.open('GET', url, false);
     x.send();
     if (x.status < 200 || x.status >= 300) throw new Error(`pose worker: ${url} returned ${x.status}`);
-    (0, eval)(`${x.responseText}\n//# sourceURL=${url}`);
+    const src = x.responseText.replace('_scriptName = self.location.href', `_scriptName = ${JSON.stringify(new URL(url, scope.location.href).href)}`);
+    (0, eval)(`${src}\n//# sourceURL=${url}`);
   }
 };
 
@@ -204,7 +208,7 @@ scope.onmessage = async (e) => {
       return;
     case 'track':
       try {
-        const proc = new MSTP!({ track: m.track, maxBufferSize: 2 });
+        const proc = new MSTP!({ track: m.track, maxBufferSize: 1 });
         track = m.track;
         post({ type: 'source', ok: true });
         void pump(proc.readable);

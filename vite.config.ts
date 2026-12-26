@@ -1,11 +1,13 @@
 /// <reference types="vitest/config" />
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 
+/** The threaded pose runtime needs shared memory, which browsers only allow on isolated pages. */
+const ISOLATED = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' };
+
 /**
- * Dev only: lets the ?record=1 tuner save labelled clips straight into tests/fixtures/.
- * <name>.json goes to tests/fixtures/, sessions/ and fast/ JSON to their folders, <name>.webm to
- * tests/fixtures/video/ and fast/<name>.webm next to its JSON in tests/fixtures/fast/.
+ * Dev only: saves ?debug=1 sessions into tests/fixtures/sessions/ and serves the test clips in
+ * tests/fixtures/external/ at /__clips/<name>.mp4, for ?replay= and dev/track.html.
  */
 const fixtureWriter: Plugin = {
   name: 'fixture-writer',
@@ -18,7 +20,7 @@ const fixtureWriter: Plugin = {
     });
     server.middlewares.use('/__fixtures/', (req, res) => {
       const name = decodeURIComponent((req.url ?? '').slice(1));
-      if (req.method !== 'POST' || !/^((sessions|fast)\/)?[\w-][\w.-]*\.json$|^(fast\/)?[\w-][\w.-]*\.webm$/.test(name) || name.includes('..')) {
+      if (req.method !== 'POST' || !/^sessions\/[\w-][\w.-]*\.json$/.test(name) || name.includes('..')) {
         res.statusCode = 400;
         res.end();
         return;
@@ -26,11 +28,27 @@ const fixtureWriter: Plugin = {
       const chunks: Buffer[] = [];
       req.on('data', (c: Buffer) => chunks.push(c));
       req.on('end', () => {
-        const path = `tests/fixtures/${name.endsWith('.webm') && !name.includes('/') ? `video/${name}` : name}`;
+        const path = `tests/fixtures/${name}`;
         mkdirSync(path.slice(0, path.lastIndexOf('/')), { recursive: true });
         writeFileSync(path, Buffer.concat(chunks));
         res.end('ok');
       });
+    });
+    server.middlewares.use('/__clips/', (req, res) => {
+      const name = decodeURIComponent((req.url ?? '').slice(1).split('?')[0]);
+      const path = `tests/fixtures/external/${name}`;
+      if (!/^[\w-]+\.mp4$/.test(name) || !existsSync(path)) {
+        res.statusCode = 404;
+        return void res.end();
+      }
+      const size = statSync(path).size;
+      const range = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? '');
+      const start = range ? Number(range[1]) : 0, end = range?.[2] ? Number(range[2]) : size - 1;
+      res.writeHead(range ? 206 : 200, {
+        ...ISOLATED, 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1,
+        ...(range ? { 'Content-Range': `bytes ${start}-${end}/${size}` } : {}),
+      });
+      createReadStream(path, { start, end }).pipe(res);
     });
   },
 };
@@ -40,9 +58,11 @@ export default defineConfig({
   root: 'client',
   publicDir: 'public',
   // No dynamic imports, so the modulepreload polyfill would be dead weight in the entry chunk.
+  worker: { format: 'es' },
   build: { outDir: '../dist/client', emptyOutDir: true, chunkSizeWarningLimit: 2000, modulePreload: { polyfill: false } },
   server: {
     port: 5173,
+    headers: ISOLATED,
     proxy: { '/ws': { target: 'ws://localhost:3000', ws: true }, '/api': 'http://localhost:3000' },
   },
   test: {

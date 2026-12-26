@@ -45,7 +45,7 @@ describe('room', () => {
 
   it('ignores junk and shares the chosen fighter', () => {
     const { room, a, b, ready } = setup();
-    room.handle(a, 0, { t: 'body', b: ['x', 1e9, 7], at: 'soon' } as never);
+    room.handle(a, 0, { t: 'body', b: ['x', 1e9, 9], at: 'soon' } as never);
     expect(b.msgs).toContainEqual({ t: 'body', slot: 0, b: [0, 300, 0] });
     room.handle(a, 0, ready);
     room.handle(b, 1, { ...ready, fighter: 'nobody' } as never);
@@ -154,7 +154,7 @@ describe('wire encoding', () => {
     } as const;
     expect(decodeSnapshot(encodeSnapshot(structuredClone(s) as never))).toEqual(s);
     expect(decodeSnapshot(encodeSnapshot({ ...structuredClone(s), result: { kind: 'draw', winner: null } } as never)).result).toEqual({ kind: 'draw', winner: null });
-    for (const guard of ['none', 'high', 'low'] as const) {
+    for (const guard of ['none', 'high', 'low', 'full'] as const) {
       const b = { x: -0.42, y: 0.37, guard };
       expect(decodeBody(encodeBody(b))).toEqual(b);
     }

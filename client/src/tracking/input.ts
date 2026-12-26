@@ -1,9 +1,9 @@
 import { NEUTRAL, type Body, type Hand, type Punch, type PunchType, type Stance, type Target } from '../../../shared/types.ts';
-import { Calibrator, looksLikeGuard, type CalibrationStatus } from './calibration.ts';
+import { Calibrator, framingCheck, looksLikeGuard, type CalibrationStatus } from './calibration.ts';
 import type { BodyFrame } from './keypoints.ts';
 import { handFor, Namer, punchType } from './names.ts';
 import { PoseTracker, type TrackerHealth } from './pose.ts';
-import { BodyReader, type Read, type Stance2D } from './reader.ts';
+import { BodyReader, measureStance, type Read, type Stance2D } from './reader.ts';
 import { SessionLog } from './session.ts';
 import type { P2 } from './strike.ts';
 
@@ -37,6 +37,8 @@ export interface InputSource {
   recalibrate(): void;
 }
 
+
+const REPLAY = typeof location !== 'undefined' && new URLSearchParams(location.search).has('replay');
 
 export class CameraInput implements InputSource {
   readonly kind = 'camera';
@@ -90,6 +92,8 @@ export class CameraInput implements InputSource {
     if (f) this.log?.frame(f);
     if (!this.reader) {
       this.status = this.calibrator.update(f);
+      // Test clips show no guard hold; take the first well framed picture instead.
+      if (REPLAY && f && !framingCheck(f)) this.status = { stage: 'done', stance: measureStance([f]) };
       if (this.status.stage === 'done') this.begin(this.status.stance);
       if (f) this.onTick({ t: f.t, body: { ...NEUTRAL, guard: looksLikeGuard(f) ? 'high' : 'none' }, aim: 'head', launched: [], punches: [], hands: null });
       return;
@@ -177,7 +181,7 @@ export class KeyInput implements InputSource {
     const punches = this.queue;
     this.queue = [];
     this.onTick({
-      t: performance.now(), body: { x: this.x, y: this.y, guard: h.has('Space') ? 'high' : 'none' }, aim: this.aim,
+      t: performance.now(), body: { x: this.x, y: this.y, guard: !h.has('Space') ? 'none' : this.aim === 'body' ? 'full' : 'high' }, aim: this.aim,
       launched: punches.map((p) => p.hand), punches, hands: null,
     });
   }

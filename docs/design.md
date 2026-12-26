@@ -21,6 +21,7 @@ Shared decisions for detection, rules, fighters, animation, arenas and feel. Rea
 | Defense | Stops | Beaten by |
 | --- | --- | --- |
 | High guard | every head punch (15% chip, stamina cost) | body punches |
+| Crouched guard | every punch (15% chip, 1.6 times the stamina cost) | running out of stamina |
 | Low guard (bot fighters only) | every body punch (15% chip) | head punches |
 | Duck | head jab, cross and hooks | uppercuts, body punches |
 | Slip left or right | jab, cross and uppercuts, head or body, from either hand | hooks |

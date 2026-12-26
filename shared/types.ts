@@ -9,7 +9,8 @@ export type Stance = 'orthodox' | 'southpaw';
 export type PunchType = 'jab' | 'cross' | 'leftHook' | 'rightHook' | 'leftUppercut' | 'rightUppercut';
 export type Zone = 'head-left' | 'head-right' | 'body-left' | 'body-right';
 
-export type Guard = 'none' | 'high' | 'low';
+/** High covers the head, low the body, full (crouched behind the gloves) both. */
+export type Guard = 'none' | 'high' | 'low' | 'full';
 
 /**
  * Where a fighter's head is and what its hands protect. Offsets are in shoulder widths from where

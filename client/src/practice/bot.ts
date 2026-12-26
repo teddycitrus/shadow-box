@@ -94,7 +94,9 @@ export class Bot {
     if (ev.e !== 'land') return;
     if (ev.attacker === this.slot) return;
     if (ev.outcome === 'hit') this.hurt(ev, now);
-    if (ev.outcome === 'dodge' && !this.attack && this.rand() < this.style.counters * this.lv.counters) {
+    // A punch into the air or onto the gloves leaves the player open.
+    const chance = this.style.counters * this.lv.counters * (ev.outcome === 'dodge' ? 1 : ev.outcome === 'block' ? 0.4 : 0);
+    if (!this.attack && this.rand() < chance) {
       this.move = null;
       this.start(this.parse(this.rand() < 0.5 ? 'c' : 'h'), now, 0.75);
     }

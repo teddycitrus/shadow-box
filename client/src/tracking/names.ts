@@ -71,10 +71,23 @@ export class Namer {
     const out: { strike: Strike; kind: Kind }[] = [];
     this.open = this.open.filter((s) => {
       if (f.t - s.t < NAME_MS) return true;
-      const start = this.frames.find((x) => x.t >= s.startT) ?? this.frames[0];
-      out.push({ strike: s, kind: kindOf(shape(start, f, s.hand, sw)) });
+      out.push({ strike: s, kind: kindOf(shape(...this.reach(s, sw), s.hand, sw)) });
       return false;
     });
     return out;
+  }
+
+  /** The frame the strike was launched on and the one where the fist was furthest out: a fast hand may already be on its way back. */
+  private reach(s: Strike, sw: number): [BodyFrame, BodyFrame] {
+    const from = this.frames.filter((x) => x.t >= s.startT);
+    const start = from[0] ?? this.frames[0];
+    const a = armOf(start, s.hand, sw);
+    let far = start, best = -1;
+    for (const f of from) {
+      const b = armOf(f, s.hand, sw);
+      const d = Math.hypot(b.wx - a.wx, b.wy - a.wy);
+      if (d > best) [far, best] = [f, d];
+    }
+    return [start, far];
   }
 }

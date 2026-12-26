@@ -119,7 +119,7 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
     stage.head.x = t.body.x;
     stage.head.y = t.body.y;
     arms.setHands(t.hands);
-    arms.setGuard(t.body.guard === 'high');
+    arms.setGuard(t.body.guard !== 'none');
     link.body(t.body, t.t);
     for (const hand of t.launched) arms.launch(hand);
     for (const p of t.punches) {

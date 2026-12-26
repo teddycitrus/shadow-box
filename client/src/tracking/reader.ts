@@ -105,7 +105,7 @@ export class BodyReader {
     const hands = handsOf(f, h, sw);
     if (this.inGuard('left', hands) && this.inGuard('right', hands)) this.guarded = f.t;
     this.guardOn = f.t - this.guarded <= c.guardGapMs;
-    return { t: f.t, body: { x, y, guard: this.guardOn ? 'high' : 'none' }, aim: this.aim, strikes, hands };
+    return { t: f.t, body: { x, y, guard: !this.guardOn ? 'none' : this.aim === 'body' ? 'full' : 'high' }, aim: this.aim, strikes, hands };
   }
 
   /** Ignores a one-frame jump of the head (a fist in front of the face), accepts it once it persists. */

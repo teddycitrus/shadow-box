@@ -48,11 +48,12 @@ describe('dodging', () => {
 
 describe('guard', () => {
   const h = (guard: Body['guard']): BodySample[] => [{ at: 0, body: NEUTRAL }, { at: 100, body: { ...NEUTRAL, guard } }];
-  it('high covers the head only, low the body only', () => {
+  it('high covers the head only, low the body only, full both', () => {
     expect(coveredDuring(p('cross'), h('high'), 50, 150)).toBe(true);
     expect(coveredDuring(p('cross', 'body'), h('high'), 50, 150)).toBe(false);
     expect(coveredDuring(p('cross', 'body'), h('low'), 50, 150)).toBe(true);
     expect(coveredDuring(p('cross'), h('low'), 50, 150)).toBe(false);
+    expect(coveredDuring(p('leftHook', 'body'), h('full'), 50, 150) && coveredDuring(p('leftHook'), h('full'), 50, 150)).toBe(true);
     expect(coveredDuring(p('cross'), h('high'), 10, 90)).toBe(false);
   });
 });
