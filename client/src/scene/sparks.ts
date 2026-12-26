@@ -1,274 +1,161 @@
 import * as THREE from 'three';
-import { billboardMaterial, glowTexture, guardTexture, ringTexture, starburstTexture } from './fx.ts';
 
 export type SparkKind = 'hit' | 'heavy' | 'block';
 
 export interface SparkOptions {
-  /** hit (default for warm colours), heavy (big hits, damage >= 9) or block (default for blue colours). */
+  /** hit (default for warm colours), heavy, or block (default for blue colours). */
   kind?: SparkKind;
   /** Extra size multiplier on top of the kind's default. */
   scale?: number;
+  /** Way the punch was travelling, in world space. Sweat flies on from there. */
+  dir?: THREE.Vector3;
+  /** 0 to 1, share of the drops that are blood. */
+  blood?: number;
 }
 
 /** Hook a Stage installs on its scene so sparks can trigger camera kick and flash. */
 export type HitFxHook = (kind: SparkKind) => void;
 
-const QUAD = new THREE.PlaneGeometry(1, 1);
-const MAX_BURSTS = 12;
-/** Most billboard layers any kind uses (heavy hits). */
-const MAX_LAYERS = 4;
-/** Most streaks any kind uses (heavy hits). */
-const MAX_STREAKS = 16;
+const CAPACITY = 512;
 
-const STREAK_VERT = /* glsl */ `
-  uniform float uT;
-  uniform float uScale;
-  attribute vec2 aDir;
-  attribute float aAlong;
-  attribute float aSide;
-  attribute float aLen;
-  varying float vA;
+/** Flight with drag has a closed form, so the GPU moves every drop and the CPU only writes new ones. */
+const VERT = /* glsl */ `
+  uniform float uNow;
+  attribute vec3 aFrom, aVel;
+  /** birth, life, size, kind: 0 drop, 1 mist, 2 flash */
+  attribute vec4 aLife;
+  attribute vec4 aTint;
+  varying vec2 vP;
+  varying vec4 vTint;
+  varying float vKind;
   void main() {
-    vA = aAlong;
-    vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-    float L = aLen * uScale;
-    float head = L * (0.22 + 0.9 * uT);
-    float tail = L * (0.06 + 0.95 * uT * uT);
-    float r = mix(tail, head, aAlong);
-    vec2 perp = vec2(-aDir.y, aDir.x);
-    float hw = L * 0.05 * (1.0 - aAlong * 0.9) * (1.0 - uT * 0.7);
-    mv.xy += aDir * r + perp * aSide * hw;
+    float age = uNow - aLife.x, u = age / aLife.y;
+    vP = position.xy;
+    vKind = aLife.w;
+    vTint = aTint;
+    if (u < 0.0 || u >= 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+    float drag = aLife.w > 0.5 ? 6.0 : 2.2;
+    vec3 fall = vec3(0.0, aLife.w > 0.5 ? 0.25 : -9.8, 0.0) / drag;
+    float e = exp(-drag * age);
+    vec3 at = aFrom + (aVel - fall) * (1.0 - e) / drag + fall * age;
+    vec3 v = (aVel - fall) * e + fall;
+    vec4 mv = viewMatrix * vec4(at, 1.0);
+    // Pulled toward the eye so the spray is not buried in the face it comes from.
+    mv.z += 0.1;
+    float size = aLife.z;
+    if (aLife.w < 0.5) {
+      vec2 flat2 = (viewMatrix * vec4(v, 0.0)).xy;
+      float sp = length(flat2);
+      vec2 along = sp > 0.01 ? flat2 / sp : vec2(0.0, 1.0);
+      mv.xy += along * position.y * size * (1.0 + sp * 1.7) + vec2(along.y, -along.x) * position.x * size;
+      vTint.a *= 1.0 - u * u;
+    } else if (aLife.w < 1.5) {
+      mv.xy += position.xy * size * (0.45 + 1.5 * (1.0 - exp(-4.0 * u)));
+      vTint.a *= (1.0 - u) * (1.0 - u) * smoothstep(0.0, 0.08, u);
+    } else {
+      mv.xy += position.xy * size * (0.75 + 0.5 * u);
+      vTint.a *= 1.0 - u;
+    }
     gl_Position = projectionMatrix * mv;
   }`;
 
-const STREAK_FRAG = /* glsl */ `
-  uniform vec3 uColor;
-  uniform float uOpacity;
-  varying float vA;
+const FRAG = /* glsl */ `
+  varying vec2 vP;
+  varying vec4 vTint;
+  varying float vKind;
   void main() {
-    vec3 c = mix(vec3(1.0), uColor, smoothstep(0.0, 0.8, vA));
-    gl_FragColor = vec4(c * uOpacity * (1.0 - vA * 0.5), 1.0);
-    #include <colorspace_fragment>
+    float r = length(vP);
+    if (vKind < 0.5) {
+      // A bead of water: bright core, thin edge.
+      float a = smoothstep(1.0, 0.25, r) * vTint.a;
+      gl_FragColor = vec4(vTint.rgb * a + vec3(0.5) * smoothstep(0.5, 0.0, r) * vTint.a * vTint.b, a * mix(0.85, 0.25, vTint.b));
+    } else if (vKind < 1.5) {
+      float a = smoothstep(1.0, 0.0, r + 0.12 * sin(vP.x * 7.0 + vTint.r * 40.0) * sin(vP.y * 6.0)) * vTint.a;
+      gl_FragColor = vec4(vTint.rgb * a, a);
+    } else {
+      float a = exp(-r * r * 5.5) * smoothstep(1.0, 0.7, r) * vTint.a;
+      gl_FragColor = vec4(vTint.rgb * a, 0.0);
+    }
   }`;
 
-/** Streak quads for up to MAX_STREAKS rays; only the first n are drawn, via the draw range. */
-function streakGeometry(): THREE.BufferGeometry {
-  const n = MAX_STREAKS;
-  const along = new Float32Array(n * 4);
-  const side = new Float32Array(n * 4);
-  const idx: number[] = [];
-  for (let i = 0; i < n; i++) {
-    for (let v = 0; v < 4; v++) {
-      const k = i * 4 + v;
-      along[k] = v < 2 ? 0 : 1;
-      side[k] = v % 2 === 0 ? -1 : 1;
-    }
-    const b = i * 4;
-    idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 4 * 3), 3));
-  g.setAttribute('aDir', new THREE.BufferAttribute(new Float32Array(n * 4 * 2), 2));
-  g.setAttribute('aAlong', new THREE.BufferAttribute(along, 1));
-  g.setAttribute('aSide', new THREE.BufferAttribute(side, 1));
-  g.setAttribute('aLen', new THREE.BufferAttribute(new Float32Array(n * 4), 1));
-  g.setIndex(idx);
-  return g;
-}
+const tmp = new THREE.Vector3();
+const spread = new THREE.Vector3();
 
-/** Fills the first n streaks with fresh random directions and lengths. */
-function fillStreaks(g: THREE.BufferGeometry, n: number, len: number): void {
-  const dir = g.getAttribute('aDir') as THREE.BufferAttribute;
-  const lens = g.getAttribute('aLen') as THREE.BufferAttribute;
-  const d = dir.array as Float32Array;
-  const l4 = lens.array as Float32Array;
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2 + (Math.random() - 0.5) * (Math.PI / n);
-    const l = len * (0.55 + Math.random() * 0.6);
-    const c = Math.cos(a), s = Math.sin(a);
-    for (let v = 0; v < 4; v++) {
-      const k = i * 4 + v;
-      d[k * 2] = c;
-      d[k * 2 + 1] = s;
-      l4[k] = l;
-    }
-  }
-  dir.needsUpdate = true;
-  lens.needsUpdate = true;
-  g.setDrawRange(0, n * 6);
-}
-
-interface Layer {
-  mesh: THREE.Mesh;
-  mat: THREE.ShaderMaterial;
-  /** Size and opacity over normalised life t in [0, 1]. */
-  size(t: number): number;
-  alpha(t: number): number;
-  spin: number;
-}
-
-/** One reusable spark effect. Pooled so hits do not create and free GPU buffers and materials. */
-interface Burst {
-  group: THREE.Group;
-  slots: Layer[];
-  /** Number of slots in use for the current spawn. */
-  used: number;
-  streak: THREE.ShaderMaterial;
-  streakGeo: THREE.BufferGeometry;
-  pts: THREE.Points;
-  pmat: THREE.PointsMaterial;
-  vel: Float32Array;
-  /** Particles in use for the current spawn. */
-  count: number;
-  age: number;
-  life: number;
-}
-
-const easeOut = (t: number) => 1 - (1 - t) * (1 - t) * (1 - t);
-const noSize = () => 0;
-const WHITE = new THREE.Color(1, 1, 1);
-const BLOCK_TINT = new THREE.Color(0x9fd0ff);
-const HIT_STAR = new THREE.Color(0xff8a10);
-const tint = new THREE.Color();
-const starTint = new THREE.Color();
-const dirV = new THREE.Vector3();
-
-function particleGeometry(cap: number): THREE.BufferGeometry {
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(cap * 3), 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(cap * 3), 3));
-  return geo;
-}
-
-/**
- * Fighting-game impact sparks: a bright starburst and core flash, a shock ring, radiating
- * streaks and a particle spray. Blocks show a blue guard hexagon instead of a star.
- */
+/** What a punch throws off: a blink of light, sweat, a breath of mist, and dust from leather on a block. */
 export class Sparks {
   readonly object = new THREE.Group();
   /** When true, spawning also asks the owning Stage for a small camera kick / flash. */
   autoFx = true;
-  private bursts: Burst[] = [];
-  private free: Burst[] = [];
+  private geo = new THREE.InstancedBufferGeometry();
+  private attr: Record<'aFrom' | 'aVel' | 'aLife' | 'aTint', THREE.InstancedBufferAttribute>;
+  private mat = new THREE.ShaderMaterial({
+    uniforms: { uNow: { value: 0 } }, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+  });
+  private mesh: THREE.Mesh;
+  private next = 0;
+  private now = 0;
+  private lastEnd = 0;
 
-  private makeBurst(): Burst {
-    const group = new THREE.Group();
-    const slots: Layer[] = [];
-    for (let i = 0; i < MAX_LAYERS; i++) {
-      const mat = billboardMaterial(glowTexture(), 0xffffff);
-      const mesh = new THREE.Mesh(QUAD, mat);
-      mesh.frustumCulled = false;
-      mesh.matrixAutoUpdate = false;
-      group.add(mesh);
-      slots.push({ mesh, mat, size: noSize, alpha: noSize, spin: 0 });
-    }
-    const streak = new THREE.ShaderMaterial({
-      uniforms: {
-        uT: { value: 0 },
-        uScale: { value: 1 },
-        uOpacity: { value: 1 },
-        uColor: { value: new THREE.Color() },
-      },
-      vertexShader: STREAK_VERT,
-      fragmentShader: STREAK_FRAG,
-      transparent: true,
-      depthWrite: false,
-      depthTest: false,
-      blending: THREE.AdditiveBlending,
-    });
-    const streakGeo = streakGeometry();
-    const streaks = new THREE.Mesh(streakGeo, streak);
-    streaks.frustumCulled = false;
-    streaks.renderOrder = 19;
-    streaks.matrixAutoUpdate = false;
-    group.add(streaks);
-    const pmat = new THREE.PointsMaterial({
-      size: 0.055, map: glowTexture(), vertexColors: true, transparent: true,
-      blending: THREE.AdditiveBlending, depthWrite: false,
-    });
-    const pts = new THREE.Points(particleGeometry(0), pmat);
-    pts.frustumCulled = false;
-    pts.renderOrder = 18;
-    pts.matrixAutoUpdate = false;
-    group.add(pts);
-    return { group, slots, used: 0, streak, streakGeo, pts, pmat, vel: new Float32Array(0), count: 0, age: 0, life: 1 };
+  constructor() {
+    const quad = new THREE.PlaneGeometry(2, 2);
+    this.geo.index = quad.index;
+    this.geo.setAttribute('position', quad.getAttribute('position'));
+    const make = (n: number) => new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY * n), n).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
+    this.attr = { aFrom: make(3), aVel: make(3), aLife: make(4), aTint: make(4) };
+    (this.attr.aLife.array as Float32Array).fill(-10);
+    for (const [k, a] of Object.entries(this.attr)) this.geo.setAttribute(k, a);
+    this.geo.instanceCount = CAPACITY;
+    this.mesh = new THREE.Mesh(this.geo, this.mat);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 20;
+    this.mesh.visible = false;
+    this.object.add(this.mesh);
   }
 
-  spawn(at: THREE.Vector3, color = 0xffd27a, count = 40, opts: SparkOptions = {}): void {
+  private put(at: THREE.Vector3, v: THREE.Vector3, life: number, size: number, kind: number, r: number, g: number, b: number, a: number): void {
+    const i = this.next;
+    this.next = (i + 1) % CAPACITY;
+    this.attr.aFrom.setXYZ(i, at.x, at.y, at.z);
+    this.attr.aVel.setXYZ(i, v.x, v.y, v.z);
+    this.attr.aLife.setXYZW(i, this.now, life, size, kind);
+    this.attr.aTint.setXYZW(i, r, g, b, a);
+    this.lastEnd = Math.max(this.lastEnd, this.now + life);
+  }
+
+  spawn(at: THREE.Vector3, color = 0xffd27a, count = 30, opts: SparkOptions = {}): void {
     const c = new THREE.Color(color);
     const kind: SparkKind = opts.kind ?? (c.b > c.r ? 'block' : 'hit');
-    const heavy = kind === 'heavy';
-    const block = kind === 'block';
-    const S = (heavy ? 1.55 : block ? 0.8 : 1) * (opts.scale ?? 1);
-    const life = heavy ? 0.5 : block ? 0.3 : 0.36;
-    const b = this.free.pop() ?? this.makeBurst();
-    b.group.position.copy(at);
-    b.used = 0;
-    b.age = 0;
-    b.life = life;
-    const rot0 = Math.random() * Math.PI * 2;
-    const add = (map: THREE.Texture, col: THREE.ColorRepresentation, size: Layer['size'], alpha: Layer['alpha'], spin = 0, order = 0) => {
-      const l = b.slots[b.used++];
-      l.mat.uniforms.uMap.value = map;
-      l.mat.uniforms.uColor.value.set(col);
-      l.mat.uniforms.uRot.value = rot0 + (order % 2) * 0.5;
-      l.mesh.renderOrder = 20 + order;
-      l.mesh.visible = true;
-      l.size = size;
-      l.alpha = alpha;
-      l.spin = spin;
-    };
+    const heavy = kind === 'heavy', block = kind === 'block';
+    const S = opts.scale ?? 1;
+    const blood = opts.blood ?? (heavy ? 0.1 : 0);
+    const R = Math.random;
 
-    if (block) {
-      add(guardTexture(), 0x7fb8ff, (t) => S * (0.38 + 0.18 * easeOut(Math.min(1, t * 3))), (t) => 1 - THREE.MathUtils.smoothstep(t, 0.3, 1), 0.6, 1);
-      add(glowTexture(), 0xdff0ff, (t) => S * 0.32 * (1 - t * 0.6), (t) => Math.max(0, 1 - t * 2.2), 0, 2);
-      add(ringTexture(), 0x9fd0ff, (t) => S * (0.2 + 0.7 * easeOut(t)), (t) => (1 - t) * (1 - t), 0, 0);
-    } else {
-      if (heavy) {
-        add(starburstTexture(), 0xff3d12, (t) => S * (0.7 + 0.45 * easeOut(Math.min(1, t * 3.5))), (t) => 1 - THREE.MathUtils.smoothstep(t, 0.15, 0.6), -0.8, 0);
-      }
-      add(starburstTexture(), heavy ? 0xffb020 : starTint.copy(c).lerp(HIT_STAR, 0.55), (t) => S * (0.42 + 0.3 * easeOut(Math.min(1, t * 4))), (t) => 1 - THREE.MathUtils.smoothstep(t, 0.1, 0.55), 0.9, 1);
-      add(glowTexture(), 0xffffff, (t) => S * 0.26 * (1.2 - t), (t) => Math.max(0, 1 - t * 2.6), 0, 2);
-      add(ringTexture(), heavy ? 0xffe2a0 : 0xfff0c8, (t) => S * (0.15 + 1.1 * easeOut(t)), (t) => 0.9 * Math.pow(1 - t, 3), 0, 3);
+    // Contact: two or three frames of light, enough to mark the spot.
+    this.put(at, tmp.set(0, 0, 0), 0.05, S * (heavy ? 0.2 : block ? 0.1 : 0.13), 2, 1, 0.94, 0.84, heavy ? 0.42 : block ? 0.18 : 0.24);
+
+    const drops = Math.round((block ? 0.3 : heavy ? 2.6 : 1.1) * count);
+    for (let i = 0; i < drops; i++) {
+      spread.randomDirection();
+      if (opts.dir) spread.addScaledVector(opts.dir, 1.1).normalize();
+      // Up and out sideways, away from the face.
+      spread.y = spread.y * 0.75 + 0.35;
+      const speed = (0.5 + 3.6 * R() * R() + (heavy ? 1.6 * R() : 0)) * (block ? 0.5 : 1);
+      spread.multiplyScalar(speed);
+      const big = R() * R();
+      if (R() < blood) this.put(at, spread, 0.35 + 0.35 * R(), S * (0.0028 + 0.004 * big), 0, 0.3, 0.012, 0.01, 0.95);
+      else this.put(at, spread, 0.25 + 0.4 * R(), S * (0.0022 + 0.0042 * big), 0, 0.62, 0.68, 0.74, 0.35 + 0.5 * R());
     }
-    for (let i = b.used; i < MAX_LAYERS; i++) b.slots[i].mesh.visible = false;
-
-    b.streak.uniforms.uScale.value = S;
-    b.streak.uniforms.uColor.value.set(block ? 0x8fc4ff : heavy ? 0xffa030 : color);
-    fillStreaks(b.streakGeo, heavy ? 16 : block ? 7 : 11, block ? 0.32 : 0.5);
-
-    const n = Math.round(count * (heavy ? 1.6 : 1));
-    let geo = b.pts.geometry;
-    if ((geo.getAttribute('position') as THREE.BufferAttribute).count < n) {
-      geo.dispose();
-      geo = b.pts.geometry = particleGeometry(Math.max(n, 72));
-      b.vel = new Float32Array(Math.max(n, 72) * 3);
+    const mist = block ? 3 : heavy ? 7 : 3;
+    for (let i = 0; i < mist; i++) {
+      spread.randomDirection().multiplyScalar(heavy ? 0.9 : 0.45);
+      if (opts.dir) spread.addScaledVector(opts.dir, 0.8);
+      spread.y += 0.15;
+      const tone = block ? 0.4 : 0.6;
+      this.put(at, spread, (heavy ? 0.45 : 0.3) + 0.2 * R(), S * (heavy ? 0.13 : 0.085) * (0.7 + 0.6 * R()), 1, tone, tone * (block ? 0.93 : 1), tone * (block ? 0.85 : 1.03), (heavy ? 0.17 : 0.11) * (0.6 + 0.5 * R()));
     }
-    const posA = geo.getAttribute('position') as THREE.BufferAttribute;
-    const colA = geo.getAttribute('color') as THREE.BufferAttribute;
-    const pos = posA.array as Float32Array;
-    const col = colA.array as Float32Array;
-    const vel = b.vel;
-    pos.fill(0, 0, n * 3);
-    for (let i = 0; i < n; i++) {
-      dirV.randomDirection().multiplyScalar((2 + Math.random() * 4.5) * (heavy ? 1.3 : block ? 0.6 : 1));
-      vel[i * 3] = dirV.x;
-      vel[i * 3 + 1] = dirV.y;
-      vel[i * 3 + 2] = dirV.z;
-      tint.copy(block ? BLOCK_TINT : c).lerp(WHITE, Math.random() * 0.6);
-      col[i * 3] = tint.r;
-      col[i * 3 + 1] = tint.g;
-      col[i * 3 + 2] = tint.b;
-    }
-    colA.needsUpdate = true;
-    geo.setDrawRange(0, n);
-    b.count = n;
-    b.pmat.size = heavy ? 0.075 : 0.055;
-
-    this.object.add(b.group);
-    this.bursts.push(b);
-    while (this.bursts.length > MAX_BURSTS) this.remove(this.bursts.shift()!);
-    this.apply(b, 0);
+    for (const a of Object.values(this.attr)) a.needsUpdate = true;
+    this.mesh.visible = true;
 
     if (this.autoFx) {
       let root: THREE.Object3D = this.object;
@@ -278,51 +165,8 @@ export class Sparks {
   }
 
   update(dt: number): void {
-    const list = this.bursts;
-    for (const b of list) {
-      b.age += dt;
-      this.apply(b, dt);
-    }
-    let keep = 0;
-    for (const b of list) {
-      if (b.age >= b.life) this.remove(b);
-      else list[keep++] = b;
-    }
-    list.length = keep;
-  }
-
-  private apply(b: Burst, dt: number): void {
-    const t = Math.min(1, b.age / b.life);
-    for (let i = 0; i < b.used; i++) {
-      const l = b.slots[i];
-      l.mat.uniforms.uScale.value = l.size(t);
-      l.mat.uniforms.uOpacity.value = Math.max(0, l.alpha(t));
-      l.mat.uniforms.uRot.value += l.spin * dt;
-    }
-    b.streak.uniforms.uT.value = easeOut(t);
-    b.streak.uniforms.uOpacity.value = Math.max(0, 1 - Math.pow(t, 1.4));
-    const posA = b.pts.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const pos = posA.array as Float32Array;
-    const vel = b.vel;
-    const drag = Math.exp(-dt * 4);
-    for (let i = 0; i < b.count; i++) {
-      const k = i * 3;
-      vel[k] *= drag;
-      vel[k + 1] = vel[k + 1] * drag - 5 * dt;
-      vel[k + 2] *= drag;
-      pos[k] += vel[k] * dt;
-      pos[k + 1] += vel[k + 1] * dt;
-      pos[k + 2] += vel[k + 2] * dt;
-    }
-    posA.clearUpdateRanges();
-    posA.addUpdateRange(0, b.count * 3);
-    posA.needsUpdate = true;
-    b.pmat.opacity = Math.max(0, 1 - t * t);
-  }
-
-  /** Detaches a finished burst and keeps it for the next spawn. */
-  private remove(b: Burst): void {
-    this.object.remove(b.group);
-    this.free.push(b);
+    this.now += dt;
+    this.mat.uniforms.uNow.value = this.now;
+    if (this.now > this.lastEnd) this.mesh.visible = false;
   }
 }

@@ -1,107 +1,558 @@
 import * as THREE from 'three';
-import { W, type Punch, type WirePose } from '../../../shared/types.ts';
-import type { Corner } from './avatar.ts';
-import { outlineMaterial, toonGradient } from './fx.ts';
+import { punchKind } from '../../../shared/rules.ts';
+import type { Hand, Outcome, Punch, Target } from '../../../shared/types.ts';
+import type { Condition, Corner } from './contracts.ts';
+import { GLOVE_TINT, loadArms } from './fighter-assets.ts';
+import { leatherTexture } from './fx.ts';
+import { Spring } from './motion.ts';
 
-const GUARD_POS = [new THREE.Vector3(0.11, -0.13, -0.52), new THREE.Vector3(-0.11, -0.13, -0.52)];
-const want = new THREE.Vector3();
-const off = new THREE.Vector3();
-const nose = new THREE.Vector3();
-const wrist = new THREE.Vector3();
+/** A wrist relative to the head, in shoulder widths: x toward the player's own left, y up. */
+export interface HandAt {
+  x: number;
+  y: number;
+}
 
-/** The player's own gloves in the foreground, following their wrists (mirrored). */
-export class FirstPersonGloves {
+const HANDS: Hand[] = ['left', 'right'];
+/** Metres per shoulder width. */
+const SW = 0.4;
+/** From shoulder to elbow, metres. The forearm's length comes from the model. */
+const UPPER = 0.3;
+const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+
+/**
+ * One forearm and glove. Poses are given as directions, so any model works whose rest pose is known:
+ * which way the forearm and the thumb point.
+ */
+interface ArmModel {
+  /** From the shoulder to the elbow, along y. Seen when the arm is stretched out. */
+  upper: THREE.Object3D;
+  lower: THREE.Object3D;
+  hand: THREE.Object3D;
+  length: number;
+  /** Turns the rest frame (thumb, forearm, side) into the bones' own frames. */
+  lowerRest: THREE.Quaternion;
+  handRest: THREE.Quaternion;
+}
+
+interface ArmsRig {
+  root: THREE.Object3D;
+  arms: Record<Hand, ArmModel>;
+  setGloveColor(c: THREE.ColorRepresentation): void;
+}
+
+const mx = new THREE.Matrix4(), vx = V(0, 0, 0), vy = V(0, 0, 0), vz = V(0, 0, 0);
+
+/** Rotation with y along `dir` and x as close to `thumb` as it can be. */
+function frame(dir: THREE.Vector3, thumb: THREE.Vector3, out: THREE.Quaternion): THREE.Quaternion {
+  vy.copy(dir).normalize();
+  vx.copy(thumb).addScaledVector(vy, -thumb.dot(vy)).normalize();
+  vz.crossVectors(vx, vy);
+  return out.setFromRotationMatrix(mx.makeBasis(vx, vy, vz));
+}
+
+/**
+ * Path of a punch for the right hand; the left one is mirrored. Metres in camera space, -z is forward.
+ * `via` and `end` have their x and y measured from the line of sight to the point aimed at.
+ */
+interface Path {
+  /** Curve handle, relative to where the fist starts. */
+  out: THREE.Vector3;
+  via: THREE.Vector3;
+  end: THREE.Vector3;
+  /** Where the thumb points at impact, and which way the elbow hangs. */
+  thumb: THREE.Vector3;
+  elbow: THREE.Vector3;
+  /** How far the shoulder goes with the punch. */
+  drive: THREE.Vector3;
+  /** Where the fist goes when nothing stops it. */
+  past: THREE.Vector3;
+  /** Share of the way at which the fist starts to turn over. */
+  turnAt: number;
+}
+
+const PALM_DOWN = V(-1, 0.05, 0), HALF_TURN = V(-0.75, 0.7, 0), THUMB_UP = V(-0.15, 1, 0.25);
+const DOWN = V(0.35, -1, 0.2);
+
+const PATHS: Record<'jab' | 'cross' | 'hook' | 'uppercut', Record<'head' | 'body', Path[]>> = {
+  jab: {
+    head: [
+      { out: V(0, 0.05, -0.1), via: V(0.09, -0.015, -0.52), end: V(0.03, 0, -0.8), thumb: PALM_DOWN, elbow: DOWN, drive: V(-0.03, 0.05, -0.14), past: V(-0.03, 0.005, -0.06), turnAt: 0.4 },
+      { out: V(0.02, 0.08, -0.08), via: V(0.1, 0.045, -0.5), end: V(0.025, -0.005, -0.8), thumb: PALM_DOWN, elbow: V(0.7, -0.7, 0.2), drive: V(-0.03, 0.07, -0.14), past: V(-0.03, -0.03, -0.05), turnAt: 0.25 },
+      { out: V(0, -0.02, -0.12), via: V(0.07, -0.105, -0.55), end: V(0.035, 0.01, -0.79), thumb: HALF_TURN, elbow: V(0.1, -1, 0.2), drive: V(-0.02, 0.03, -0.14), past: V(-0.02, 0.05, -0.04), turnAt: 0.55 },
+    ],
+    body: [
+      { out: V(0, -0.05, -0.1), via: V(0.09, 0.085, -0.5), end: V(0.03, 0.005, -0.76), thumb: PALM_DOWN, elbow: DOWN, drive: V(-0.03, -0.06, -0.14), past: V(-0.02, -0.01, -0.06), turnAt: 0.4 },
+      { out: V(0.02, 0.02, -0.08), via: V(0.1, 0.165, -0.48), end: V(0.02, -0.005, -0.75), thumb: PALM_DOWN, elbow: V(0.6, -0.8, 0.2), drive: V(-0.03, -0.04, -0.14), past: V(-0.03, -0.04, -0.04), turnAt: 0.3 },
+    ],
+  },
+  cross: {
+    head: [
+      { out: V(-0.02, 0.06, -0.12), via: V(0.1, -0.005, -0.5), end: V(-0.005, 0.01, -0.84), thumb: PALM_DOWN, elbow: DOWN, drive: V(-0.09, 0.05, -0.2), past: V(-0.06, -0.015, -0.07), turnAt: 0.35 },
+      { out: V(0.05, 0.13, -0.05), via: V(0.14, 0.135, -0.46), end: V(-0.01, 0.015, -0.81), thumb: V(-0.9, -0.3, 0), elbow: V(1, -0.25, 0.2), drive: V(-0.09, 0.09, -0.19), past: V(-0.07, -0.1, -0.03), turnAt: 0.2 },
+      { out: V(-0.03, 0, -0.14), via: V(0.06, -0.085, -0.56), end: V(0.005, 0.005, -0.84), thumb: V(-1, 0.25, 0), elbow: V(0.15, -1, 0.2), drive: V(-0.08, 0.04, -0.2), past: V(-0.05, 0.02, -0.07), turnAt: 0.5 },
+    ],
+    body: [
+      { out: V(-0.02, -0.06, -0.1), via: V(0.09, 0.105, -0.48), end: V(0, -0.005, -0.8), thumb: PALM_DOWN, elbow: DOWN, drive: V(-0.09, -0.08, -0.2), past: V(-0.05, -0.02, -0.07), turnAt: 0.35 },
+      { out: V(0.02, 0.03, -0.08), via: V(0.12, 0.205, -0.46), end: V(-0.01, -0.015, -0.78), thumb: V(-0.9, -0.2, 0), elbow: V(0.8, -0.6, 0.2), drive: V(-0.09, -0.04, -0.19), past: V(-0.06, -0.06, -0.03), turnAt: 0.3 },
+    ],
+  },
+  hook: {
+    head: [
+      { out: V(0.16, 0.02, 0.02), via: V(0.5, 0.015, -0.42), end: V(0.06, 0.005, -0.62), thumb: THUMB_UP, elbow: V(1, 0.15, 0.35), drive: V(-0.02, 0.09, -0.12), past: V(-0.26, 0.01, 0.06), turnAt: 0.1 },
+      { out: V(0.12, 0.05, 0), via: V(0.4, 0.065, -0.36), end: V(0.05, 0.015, -0.56), thumb: V(-0.5, 0.35, 0.8), elbow: V(1, 0.3, 0.3), drive: V(-0.02, 0.1, -0.09), past: V(-0.3, 0, 0.1), turnAt: 0.1 },
+      { out: V(0.18, -0.1, 0), via: V(0.52, -0.155, -0.46), end: V(0.07, 0.015, -0.66), thumb: V(0, 1, 0.3), elbow: V(1, -0.35, 0.3), drive: V(-0.03, 0.05, -0.14), past: V(-0.22, 0.1, 0.05), turnAt: 0.1 },
+    ],
+    body: [
+      { out: V(0.14, -0.12, 0.02), via: V(0.44, -0.035, -0.42), end: V(0.08, -0.005, -0.62), thumb: V(0, 1, 0.3), elbow: V(1, -0.5, 0.35), drive: V(-0.02, -0.1, -0.13), past: V(-0.18, 0.05, 0.02), turnAt: 0.1 },
+      { out: V(0.1, -0.18, 0), via: V(0.36, -0.115, -0.38), end: V(0.09, 0.025, -0.6), thumb: V(0.4, 0.9, 0.2), elbow: V(0.9, -0.8, 0.3), drive: V(-0.02, -0.12, -0.12), past: V(-0.12, 0.12, -0.01), turnAt: 0.1 },
+    ],
+  },
+  uppercut: {
+    head: [
+      { out: V(0.03, -0.13, 0.02), via: V(0.09, -0.33, -0.5), end: V(0.03, -0.03, -0.62), thumb: V(1, 0.05, 0.1), elbow: V(0.25, -1, 0.1), drive: V(-0.05, 0.02, -0.13), past: V(-0.02, 0.2, 0.03), turnAt: 0.15 },
+      { out: V(0.07, -0.11, 0), via: V(0.2, -0.3, -0.52), end: V(0.04, -0.035, -0.66), thumb: V(0.8, 0.5, 0), elbow: V(0.6, -0.9, 0.1), drive: V(-0.06, 0.03, -0.17), past: V(-0.08, 0.15, 0.02), turnAt: 0.2 },
+      { out: V(0, -0.15, 0.04), via: V(0.03, -0.35, -0.42), end: V(0.02, -0.015, -0.55), thumb: V(1, -0.1, 0.1), elbow: V(0.1, -1, 0.05), drive: V(-0.04, 0.05, -0.1), past: V(0, 0.24, 0.05), turnAt: 0.15 },
+    ],
+    body: [
+      { out: V(0.04, -0.2, 0.02), via: V(0.12, -0.175, -0.46), end: V(0.05, 0.035, -0.62), thumb: V(1, 0.1, 0), elbow: V(0.35, -1, 0.1), drive: V(-0.05, -0.1, -0.15), past: V(-0.02, 0.1, 0), turnAt: 0.15 },
+      { out: V(0.08, -0.16, 0), via: V(0.22, -0.135, -0.46), end: V(0.06, 0.025, -0.64), thumb: V(0.7, 0.7, 0), elbow: V(0.7, -0.8, 0.1), drive: V(-0.05, -0.1, -0.16), past: V(-0.07, 0.07, 0), turnAt: 0.15 },
+    ],
+  },
+};
+
+/** How far away the opponent stands when nobody says, metres. */
+const AHEAD = 1.2;
+/** Springs reach their goal a little late; aiming this far ahead makes the fist arrive on time. */
+const LEAD = 0.022;
+/** A punch the match says nothing about comes back after this long at full reach, seconds. */
+const HOLD = 0.15;
+/** A strike without a name by then was a feint. */
+const FEINT = 0.26;
+
+type Phase = 'idle' | 'launch' | 'punch' | 'back';
+
+class Arm {
+  phase: Phase = 'idle';
+  t = 0;
+  private side: number;
+  private pos: [Spring, Spring, Spring];
+  private thumb: [Spring, Spring, Spring];
+  private elbow: [Spring, Spring, Spring];
+  private drive: [Spring, Spring, Spring];
+  /** Bend of the wrist, back when the fist stops on something. */
+  private wrist = new Spring(9, 0.45);
+  private start = V(0, 0, 0);
+  private path: Path = PATHS.jab.head[0];
+  private jitter = V(0, 0, 0);
+  private ms = 200;
+  private last = { jab: -1, cross: -1, hook: -1, uppercut: -1 };
+  private follow = 0;
+  private seed = Math.random() * 100;
+  /** Where the punch goes, in the world, or null for straight ahead. */
+  aim: THREE.Vector3 | null = null;
+  target: Target = 'head';
+
+  constructor(readonly hand: Hand) {
+    this.side = hand === 'right' ? 1 : -1;
+    const s = this.side;
+    const v = (hz: number, d: number, x: number, y: number, z: number) => {
+      const a = [new Spring(hz, d), new Spring(hz, d), new Spring(hz, d)] as [Spring, Spring, Spring];
+      [x, y, z].forEach((q, i) => a[i].set(q));
+      return a;
+    };
+    this.pos = v(6, 0.85, s * 0.17, -0.27, -0.42);
+    this.thumb = v(7, 0.8, -s * 0.5, 0.8, 0.2);
+    this.elbow = v(6, 0.9, s * 0.35, -1, 0.2);
+    this.drive = v(6, 0.9, 0, 0, 0);
+  }
+
+  get at(): THREE.Vector3 {
+    return V(this.pos[0].x, this.pos[1].x, this.pos[2].x);
+  }
+
+  launch(): void {
+    if (this.phase === 'punch' && this.t * 1000 < this.ms) return;
+    this.phase = 'launch';
+    this.t = 0;
+    this.start.copy(this.at);
+  }
+
+  punch(p: Punch, ms: number, aim: THREE.Vector3 | null): void {
+    this.aim = aim && aim.clone();
+    this.target = p.target;
+    const kind = punchKind(p.type);
+    const list = PATHS[kind][p.target];
+    // Never the same variant twice in a row.
+    let i = Math.floor(Math.random() * list.length);
+    if (i === this.last[kind]) i = (i + 1) % list.length;
+    this.last[kind] = i;
+    this.path = list[i];
+    this.jitter.set((Math.random() - 0.5) * 0.035, (Math.random() - 0.5) * 0.035, (Math.random() - 0.5) * 0.03);
+    this.phase = 'punch';
+    this.t = 0;
+    this.ms = Math.max(40, ms);
+    this.follow = 0;
+    this.start.copy(this.at);
+  }
+
+  contact(outcome: Outcome): void {
+    const s = this.side;
+    const n = V(this.pos[0].v, this.pos[1].v, this.pos[2].v);
+    if (outcome === 'hit' || outcome === 'block') {
+      const block = outcome === 'block';
+      const j = block ? 1.7 : 0.8;
+      // Thrown back the way it came, with a knock to the side.
+      this.pos[2].v = Math.max(0, n.z * -0.2) + j;
+      this.pos[0].v += s * (block ? 0.55 : 0.2) * (0.6 + Math.random() * 0.8);
+      this.pos[1].v += (Math.random() - 0.35) * (block ? 0.9 : 0.3);
+      this.wrist.v += block ? 15 : 8;
+      this.back();
+    } else {
+      this.follow = 1;
+      this.t = Math.max(this.t, this.ms / 1000);
+    }
+  }
+
+  private back(): void {
+    this.phase = 'back';
+    this.t = 0;
+  }
+
+  /** Moves the wrist, thumb, elbow and shoulder toward where this moment wants them. */
+  update(dt: number, idle: THREE.Vector3, guard: number, c: Condition, time: number, sight: (aim: THREE.Vector3 | null, target: Target) => THREE.Vector3): void {
+    const s = this.side;
+    this.t += dt;
+    const goal = V(idle.x, idle.y, idle.z);
+    const thumb = V(-0.55, 0.8, 0.15).lerp(V(-0.35, 0.9, 0.35), guard);
+    const elbow = V(0.35, -1, 0.15).lerp(V(0.12, -1, 0.05), guard);
+    const drive = V(0, 0, 0);
+    // Idle hands answer at once; tired arms take their time.
+    let hz = 6.5 - 2.9 * c.tired, damping = 0.88;
+
+    if (this.phase === 'launch') {
+      const u = Math.min(1, this.t / 0.17);
+      goal.copy(this.start).lerp(V(s * 0.1, Math.max(-0.14, this.start.y + 0.04), -0.68), 0.62 * u * (2 - u));
+      drive.set(-0.04, 0.03, -0.1).multiplyScalar(u);
+      hz = 13;
+      if (this.t > FEINT) this.back();
+    } else if (this.phase === 'punch') {
+      const p = this.path, T = this.ms / 1000;
+      const u = Math.min(1, (this.t + LEAD) / T);
+      // Slow off the mark, fastest at the end.
+      const e = Math.pow(u, 1.45);
+      const eye = sight(this.aim, this.target);
+      const end = V(s * (p.end.x + this.jitter.x) - eye.x * p.end.z, p.end.y + this.jitter.y - eye.y * p.end.z, p.end.z + this.jitter.z);
+      const c1 = V(this.start.x + s * p.out.x, this.start.y + p.out.y, this.start.z + p.out.z);
+      const c2 = V(s * p.via.x - eye.x * p.via.z, p.via.y - eye.y * p.via.z, p.via.z);
+      bezier(this.start, c1, c2, end, e, goal);
+      const over = this.t - T;
+      if (over > 0) {
+        const f = this.follow ? 1 - Math.exp(-over / 0.07) : 0.25 * (1 - Math.exp(-over / 0.05));
+        goal.x += s * p.past.x * f;
+        goal.y += p.past.y * f;
+        goal.z += p.past.z * f;
+        if (over > (this.follow ? 0.19 : HOLD)) this.back();
+      }
+      thumb.lerp(p.thumb, smooth((e - p.turnAt) / (0.95 - p.turnAt)));
+      elbow.lerp(p.elbow, smooth(e / 0.55));
+      drive.copy(p.drive).multiplyScalar(smooth(e));
+      hz = 15;
+      damping = 0.92;
+    } else if (this.phase === 'back') {
+      // Off the target quickly, then home as fast as the arms still can.
+      hz = Math.min(4.6 - 2.1 * c.tired, 2.2 + this.t * 16);
+      damping = 0.82;
+      if (this.t > 0.45 + 0.25 * c.tired) this.phase = 'idle';
+    }
+
+    // Tremor and drift: heavy arms never hold still.
+    const shake = (0.0035 * c.tired + 0.002 * c.hurt) * (this.phase === 'punch' ? 0.3 : 1);
+    const w = time * 6.283 + this.seed;
+    goal.x += shake * (Math.sin(w * 8.3) + 0.6 * Math.sin(w * 11.9)) + 0.022 * c.dazed * Math.sin(w * 0.31);
+    goal.y += shake * (Math.sin(w * 9.7 + 1) + 0.6 * Math.sin(w * 7.1)) + 0.018 * c.dazed * Math.sin(w * 0.23 + 2) + 0.0025 * Math.sin(w * 0.45);
+
+    const step = (a: [Spring, Spring, Spring], q: THREE.Vector3, k: number, d: number, side: number) => {
+      a.forEach((x) => ((x.hz = k), (x.damping = d)));
+      a[0].update(dt, q.x * side);
+      a[1].update(dt, q.y);
+      a[2].update(dt, q.z);
+    };
+    step(this.pos, goal, hz, damping, 1);
+    step(this.thumb, thumb, Math.min(12, hz * 1.1), 0.9, s);
+    step(this.elbow, elbow, Math.min(11, hz), 0.95, s);
+    step(this.drive, drive, Math.min(11, hz), 0.95, s);
+    this.wrist.update(dt);
+  }
+
+  /** Solves the elbow and writes both bones. `lag` is how far the hands trail a moving view. */
+  pose(m: ArmModel, lag: THREE.Vector3): void {
+    const s = this.side;
+    const wrist = this.at.add(lag);
+    const shoulder = V(s * 0.19 + this.drive[0].x, -0.3 + this.drive[1].x, 0.07 + this.drive[2].x);
+    const reach = V(0, 0, 0).subVectors(wrist, shoulder);
+    const max = (UPPER + m.length) * 0.985;
+    let d = reach.length();
+    if (d > max) {
+      // The shoulder comes along instead of the arm getting longer.
+      shoulder.addScaledVector(reach, (d - max) / d);
+      d = max;
+    }
+    const dir = reach.normalize();
+    const along = (UPPER * UPPER - m.length * m.length + d * d) / (2 * d);
+    const off = Math.sqrt(Math.max(0, UPPER * UPPER - along * along));
+    const pole = V(this.elbow[0].x, this.elbow[1].x, this.elbow[2].x);
+    pole.addScaledVector(dir, -pole.dot(dir)).normalize();
+    const elbow = shoulder.clone().addScaledVector(dir, along).addScaledVector(pole, off);
+
+    const fore = V(0, 0, 0).subVectors(wrist, elbow).normalize();
+    const thumb = V(this.thumb[0].x, this.thumb[1].x, this.thumb[2].x);
+    frame(vy.subVectors(elbow, shoulder).normalize().clone(), pole, m.upper.quaternion);
+    m.upper.position.copy(shoulder);
+    frame(fore, thumb, q1);
+    m.lower.position.copy(elbow);
+    m.lower.quaternion.copy(q1).multiply(m.lowerRest);
+    // The hand bone is a child of the forearm: turn it in the forearm's frame.
+    q2.setFromAxisAngle(vx.set(-s, 0, 0), THREE.MathUtils.clamp(this.wrist.x, -0.5, 0.5));
+    m.hand.quaternion.copy(q3.copy(m.lowerRest).invert()).multiply(q2).multiply(m.handRest);
+  }
+}
+
+const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), q3 = new THREE.Quaternion();
+const smooth = (x: number) => {
+  const u = Math.min(1, Math.max(0, x));
+  return u * u * (3 - 2 * u);
+};
+
+function bezier(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, t: number, out: THREE.Vector3): void {
+  const m = 1 - t;
+  out.copy(a).multiplyScalar(m * m * m).addScaledVector(b, 3 * m * m * t).addScaledVector(c, 3 * m * t * t).addScaledVector(d, t * t * t);
+}
+
+/** The player's own forearms and gloves. Add `object` to the camera. */
+export class FirstPersonArms {
   readonly object = new THREE.Group();
-  private gloves: THREE.Mesh[] = [];
-  private target = [new THREE.Vector3(0.16, -0.25, -0.45), new THREE.Vector3(-0.16, -0.25, -0.45)];
-  private mat = new THREE.MeshToonMaterial({ color: 0xc1121f, gradientMap: toonGradient() });
-  private guard = false;
+  private arm: Record<Hand, Arm> = { left: new Arm('left'), right: new Arm('right') };
+  private rig: ArmsRig;
+  private live: Record<Hand, HandAt> | null = null;
+  private guardOn = false;
   private guardK = 0;
-  private swing: { k: number; punch: Punch; t: number } | null = null;
-  private ring: THREE.Mesh;
+  private lastHand: Hand = 'left';
+  private corner: Corner = 'red';
+  private c: Condition = { hurt: 0, tired: 0, dazed: 0 };
+  private time = 0;
+  private lag = { x: new Spring(5, 0.6), y: new Spring(5, 0.6) };
+  private seenTurn = new THREE.Quaternion();
+  private seenTurnSet = false;
 
   constructor() {
-    const geo = new THREE.SphereGeometry(1, 24, 16);
-    const cuffGeo = new THREE.CylinderGeometry(0.046, 0.052, 0.07, 16);
-    const cuffMat = new THREE.MeshToonMaterial({ color: 0xd8d8d8, gradientMap: toonGradient() });
-    const line = outlineMaterial(0.0035);
-    for (let i = 0; i < 2; i++) {
-      const g = new THREE.Mesh(geo, this.mat);
-      g.scale.set(0.07, 0.075, 0.09);
-      g.position.copy(this.target[i]);
-      const gl = new THREE.Mesh(geo, line);
-      gl.matrixAutoUpdate = false;
-      g.add(gl);
-      const cuff = new THREE.Mesh(cuffGeo, cuffMat);
-      cuff.rotation.x = Math.PI / 2;
-      cuff.position.z = 0.9;
-      cuff.scale.set(1 / 0.07, 1 / 0.09, 1 / 0.075);
-      cuff.updateMatrix();
-      cuff.matrixAutoUpdate = false;
-      const cl = new THREE.Mesh(cuffGeo, line);
-      cl.matrixAutoUpdate = false;
-      cuff.add(cl);
-      g.add(cuff);
-      this.gloves.push(g);
-      this.object.add(g);
-    }
-    this.ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.2, 0.26, 48),
-      new THREE.MeshBasicMaterial({ color: 0x8fd3ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }),
-    );
-    this.ring.position.set(0, -0.12, -0.5);
-    this.object.add(this.ring);
+    this.rig = standIn();
+    this.object.add(this.rig.root);
+    void loadArms().then((m) => {
+      const rig = fromModel(m.scene, m.bones, (c) => m.setGloveColor(c));
+      m.setSkinColor(SKIN);
+      this.object.remove(this.rig.root);
+      this.rig = rig;
+      this.object.add(rig.root);
+      this.setCorner(this.corner);
+    }, () => undefined);
   }
 
-  /** Raises both gloves to the face and shows a guard ring, so blocking is obvious. */
+  /** Live wrists, so resting hands are where the player's hands are. Null when they are not known. */
+  setHands(hands: Record<Hand, HandAt> | null): void {
+    this.live = hands;
+  }
+
+  /** Brings both gloves up in front of the face. */
   setGuard(on: boolean): void {
-    this.guard = on;
+    this.guardOn = on;
   }
 
-  /** Visible punch by type: the glove on that hand (screen side) drives out along its path. */
-  punch(p: Punch): void {
-    this.swing = { k: p.hand === 'right' ? 0 : 1, punch: p, t: 0 };
+  /** A strike was seen but has no name yet: the fist leaves at once. */
+  launch(hand: Hand): void {
+    this.lastHand = hand;
+    this.arm[hand].launch();
+  }
+
+  /**
+   * The named punch arrives in `ms` milliseconds, from wherever the fist is now. `aim` is the point
+   * it goes for in the world; without one it goes for somebody of average height straight ahead.
+   */
+  punch(p: Punch, ms: number, aim?: THREE.Vector3): void {
+    this.lastHand = p.hand;
+    this.arm[p.hand].punch(p, ms, aim ?? null);
+  }
+
+  /** What the last punch met. `hand` when it is not the hand that punched last. */
+  contact(outcome: Outcome, hand: Hand = this.lastHand): void {
+    this.arm[hand].contact(outcome);
+  }
+
+  setCondition(c: Condition): void {
+    this.c = c;
   }
 
   setCorner(c: Corner): void {
-    this.mat.color.setHex(c === 'red' ? 0xc1121f : 0x1d4ed8);
-  }
-
-  /** Camera space: x right, y up, z toward the scene (negative). */
-  setPose(p: WirePose, gassed: boolean): void {
-    const g = (i: number, v: THREE.Vector3) => v.set(p.lm[i * 3] / 1000, p.lm[i * 3 + 1] / 1000, p.lm[i * 3 + 2] / 1000);
-    g(W.nose, nose);
-    for (let k = 0; k < 2; k++) {
-      const w = g(k === 0 ? W.rWrist : W.lWrist, wrist).sub(nose);
-      const y = Math.max(-0.3, -w.y - 0.13 - (gassed ? 0.06 : 0));
-      this.target[k].set(-w.x * 1.6 + (k === 0 ? 0.05 : -0.05), y, Math.min(-0.38, w.z * 1.8 - 0.45));
-    }
+    this.corner = c;
+    this.rig.setGloveColor(GLOVE_TINT[c]);
   }
 
   update(dt: number): void {
-    const k = 1 - Math.exp(-dt * 22);
-    this.guardK += ((this.guard ? 1 : 0) - this.guardK) * Math.min(1, dt * 12);
-    for (let i = 0; i < 2; i++) {
-      const g = this.gloves[i];
-      want.copy(this.target[i]).lerp(GUARD_POS[i], this.guardK * 0.8);
-      const s = this.swing;
-      if (s && s.k === i) {
-        const u = Math.sin(Math.min(1, s.t / 0.3) * Math.PI);
-        const sx = i === 0 ? 1 : -1;
-        const body = s.punch.target === 'body' ? -0.14 : 0;
-        if (s.punch.type === 'jab' || s.punch.type === 'cross') off.set(-sx * 0.08, 0.05 + body, -0.55);
-        else if (s.punch.type.endsWith('Hook')) off.set(-sx * 0.3 * u + sx * 0.15, 0.08 + body, -0.4);
-        else off.set(-sx * 0.05, 0.25, -0.35);
-        want.addScaledVector(off, u);
+    this.time += dt;
+    const c = this.c;
+    // Tired arms are slow to come up and quick to drop.
+    this.guardK += ((this.guardOn ? 1 : 0) - this.guardK) * (1 - Math.exp(-dt * (this.guardOn ? 15 - 7 * c.tired : 8)));
+    this.trail(dt);
+    for (const h of HANDS) {
+      const s = h === 'right' ? 1 : -1;
+      const other = this.arm[h === 'right' ? 'left' : 'right'];
+      const idle = V(s * 0.17, -0.27, -0.42);
+      const l = this.live?.[h];
+      if (l) {
+        idle.x = -l.x * SW * 0.9;
+        idle.y = l.y * SW * 0.72 - 0.05;
+        // Hands that hang low or wide are further from the face.
+        idle.z = -0.4 - 0.06 * Math.min(1, Math.abs(l.y));
+        idle.y = Math.max(-0.42, Math.min(-0.03, idle.y));
+        // The middle of the view belongs to the opponent unless the hand is well below it.
+        const clear = 0.13 - 0.06 * smooth((-0.12 - idle.y) / 0.16);
+        idle.x = s * Math.max(clear, s * idle.x);
       }
-      g.position.lerp(want, s && s.k === i ? 0.6 : k);
+      idle.y -= 0.085 * c.tired;
+      idle.x += s * 0.03 * c.tired;
+      const g = this.guardK;
+      idle.lerp(V(s * 0.098, -0.125 - 0.045 * c.tired, -0.36), g);
+      // The other glove stays home while one is out.
+      if (other.phase === 'punch' || other.phase === 'launch') idle.lerp(V(s * 0.12, -0.17, -0.34), 0.45 * (1 - g));
+      this.arm[h].update(dt, idle, g, c, this.time, this.sight);
+      this.arm[h].pose(this.rig.arms[h], V(this.lag.x.x, this.lag.y.x, 0));
     }
-    if (this.swing && (this.swing.t += dt) > 0.3) this.swing = null;
-    const ringOpacity = this.guardK * 0.18;
-    (this.ring.material as THREE.MeshBasicMaterial).opacity = ringOpacity;
-    // Below this the additive ring adds far less than one 8-bit step, so skip its draw call.
-    this.ring.visible = ringOpacity > 1e-4;
   }
+
+  /** Slope of the line of sight to a point: x and y per metre forward, in camera space. */
+  private sight = (aim: THREE.Vector3 | null, target: Target): THREE.Vector3 => {
+    const p = this.object.parent;
+    if (!p) return V(0, 0, 0);
+    const at = aim ? aim.clone() : V(0, 0, -1).applyQuaternion(p.quaternion).setY(0).normalize().multiplyScalar(AHEAD).add(p.position);
+    if (!aim) at.y = target === 'head' ? 1.56 : 1.14;
+    at.sub(p.position).applyQuaternion(q1.copy(p.quaternion).invert());
+    const far = Math.max(0.3, -at.z);
+    return V(THREE.MathUtils.clamp(at.x / far, -0.45, 0.45), THREE.MathUtils.clamp(at.y / far, -0.6, 0.5), 0);
+  };
+
+  /** Gloves have weight: they trail a view that turns, instead of being glued to it. */
+  private trail(dt: number): void {
+    const p = this.object.parent;
+    if (!p || dt <= 0) return;
+    if (this.seenTurnSet) {
+      q1.copy(this.seenTurn).invert().multiply(p.quaternion);
+      const yaw = 2 * q1.y * Math.sign(q1.w), pitch = 2 * q1.x * Math.sign(q1.w);
+      this.lag.x.v += THREE.MathUtils.clamp(yaw, -0.1, 0.1) * 9;
+      this.lag.y.v -= THREE.MathUtils.clamp(pitch, -0.1, 0.1) * 9;
+    }
+    this.seenTurn.copy(p.quaternion);
+    this.seenTurnSet = true;
+    this.lag.x.update(dt);
+    this.lag.y.update(dt);
+  }
+}
+
+const lathe = (pts: number[][], n = 28) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), n);
+const SKIN = 0xb98263;
+
+/** Shoulder to elbow: the models end at the elbow. */
+function upperArm(skin: THREE.Material): THREE.Mesh {
+  const m = new THREE.Mesh(lathe([[0, -0.04], [0.036, -0.02], [0.044, 0.06], [0.045, 0.14], [0.041, 0.22], [0.042, 0.28], [0.042, 0.31], [0.033, 0.335], [0, 0.345]], 20), skin);
+  m.frustumCulled = false;
+  return m;
+}
+
+/** The delivered model: forearms and gloves in the rest pose of the fighters' rig. */
+function fromModel(scene: THREE.Object3D, bones: Record<string, THREE.Bone>, setGloveColor: ArmsRig['setGloveColor']): ArmsRig {
+  scene.updateMatrixWorld(true);
+  const skin = new THREE.MeshStandardMaterial({ color: SKIN, roughness: 0.55 });
+  const arm = (h: Hand): ArmModel => {
+    const suffix = h === 'left' ? 'l' : 'r';
+    const lower = bones[`lowerarm_${suffix}`], hand = bones[`hand_${suffix}`];
+    const a = lower.getWorldPosition(V(0, 0, 0)), b = hand.getWorldPosition(V(0, 0, 0));
+    // In that rig the z axis of the hand points to the thumb.
+    const thumb = V(0, 0, 1).applyQuaternion(hand.getWorldQuaternion(new THREE.Quaternion()));
+    const rest = frame(b.clone().sub(a), thumb, new THREE.Quaternion()).invert();
+    const lowerRest = rest.clone().multiply(lower.getWorldQuaternion(new THREE.Quaternion()));
+    const handRest = rest.clone().multiply(hand.getWorldQuaternion(new THREE.Quaternion()));
+    // Posed directly in the camera's space.
+    scene.attach(lower);
+    const upper = upperArm(skin);
+    scene.add(upper);
+    return { upper, lower, hand, length: a.distanceTo(b), lowerRest, handRest };
+  };
+  const arms = { left: arm('left'), right: arm('right') };
+  return { root: scene, arms, setGloveColor };
+}
+
+const LENGTH = 0.25;
+
+/** Plain forearms and gloves for as long as the model has not loaded. */
+function standIn(): ArmsRig {
+  const root = new THREE.Group();
+  const leather = new THREE.MeshStandardMaterial({ color: GLOVE_TINT.red, roughness: 0.48, bumpMap: leatherTexture(), bumpScale: 0.12 });
+  leather.bumpMap!.repeat.set(6, 5);
+  const trim = new THREE.MeshStandardMaterial({ color: 0xe9e6de, roughness: 0.7 });
+  const skin = new THREE.MeshStandardMaterial({ color: SKIN, roughness: 0.58 });
+  const part = (geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.frustumCulled = false;
+    parent.add(m);
+    return m;
+  };
+  // y runs from the elbow to the wrist, x toward the thumb.
+  const arm = lathe([[0, -0.03], [0.036, -0.02], [0.046, 0.03], [0.047, 0.08], [0.041, 0.14], [0.033, 0.2], [0.029, 0.26]], 20);
+  const mitt = new THREE.SphereGeometry(1, 48, 36);
+  sculpt(mitt, (p) => {
+    // Rounded box, widest at the knuckles, fingers curled under on the palm side (+z).
+    const e = 2.35;
+    p.multiplyScalar(Math.pow(Math.abs(p.x) ** e + Math.abs(p.y) ** e + Math.abs(p.z) ** e, -1 / e));
+    const y = p.y, wide = 0.8 + 0.2 * smooth((y + 1) / 1.3);
+    p.x *= 0.064 * wide;
+    p.z *= (p.z > 0 ? 0.062 : 0.05) * (0.78 + 0.22 * smooth((y + 1) / 1.1));
+    p.y = 0.07 + y * 0.083;
+    if (y > 0) p.z += 0.016 * y * y;
+  });
+  const thumb = new THREE.SphereGeometry(1, 28, 20);
+  sculpt(thumb, (p) => {
+    const y = p.y;
+    p.set(p.x * 0.024 * (1 - 0.12 * y), y * 0.047, p.z * 0.026);
+    p.x -= 0.012 * y * Math.abs(y);
+  });
+  const cuff = lathe([[0.03, -0.085], [0.045, -0.084], [0.05, -0.074], [0.051, -0.03], [0.047, 0.0], [0.05, 0.03], [0.03, 0.05]]);
+  const band = lathe([[0.051, -0.068], [0.0545, -0.066], [0.0545, -0.03], [0.0505, -0.028]]);
+  const make = (h: Hand): ArmModel => {
+    const s = h === 'right' ? 1 : -1;
+    const lower = new THREE.Group(), hand = new THREE.Group();
+    const upper = upperArm(skin);
+    root.add(lower, upper);
+    lower.add(hand);
+    hand.position.y = LENGTH;
+    part(arm, skin, lower).scale.set(1, 1, 0.9);
+    // The palm is on opposite sides of the two forearms.
+    part(mitt, leather, hand).scale.z = s;
+    part(cuff, leather, hand);
+    part(band, trim, hand);
+    const t = part(thumb, leather, hand);
+    t.position.set(0.058, 0.052, s * 0.018);
+    t.rotation.set(s * 0.12, 0, 0.12);
+    const none = new THREE.Quaternion();
+    return { upper, lower, hand, length: LENGTH, lowerRest: none, handRest: none };
+  };
+  return { root, arms: { left: make('left'), right: make('right') }, setGloveColor: (c) => leather.color.set(c) };
+}
+
+function sculpt(g: THREE.BufferGeometry, fn: (p: THREE.Vector3) => void): void {
+  const a = g.getAttribute('position') as THREE.BufferAttribute, p = V(0, 0, 0);
+  for (let i = 0; i < a.count; i++) {
+    fn(p.fromBufferAttribute(a, i));
+    a.setXYZ(i, p.x, p.y, p.z);
+  }
+  g.computeVertexNormals();
 }
 
 export { Sparks, type SparkKind, type SparkOptions } from './sparks.ts';

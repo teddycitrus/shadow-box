@@ -49,3 +49,14 @@ Read this before designing a feature or changing a threshold. Add an entry whene
 - **Double vision and smear over the whole picture.** For half a second after a stagger the opponent could not be read. Rule: the middle of the view stays nearly sharp, everything else may swim.
 - **First-person fists aimed at fixed points of the picture.** The camera looks slightly down, so punches to the head landed on the chest. Rule: aim at a point in the world and follow it while the punch is under way.
 - **Judging the mix by peak level.** The first impact mix had 90% of its energy under 150 Hz and hit the limiter on a light jab, so light and hard punches were equally loud and small speakers played next to nothing. Rule: compare loudness above 200 Hz, and keep a tap at least 8 dB under the hardest punch.
+
+## Fighter models
+
+- **WebP and masks in the alpha channel.** The first glove maps kept the tint mask in alpha down to 0. WebP throws away the colour of fully clear texels, so black palms came back as blocks. Rule: keep a mask in alpha at 0.2 or above and rescale it in the shader.
+- **MakeHuman's mouth helpers as teeth.** The upper arch sits behind the upper lip, so an open mouth showed only lower teeth, and a scalloped gum line read as fangs. Rule: look at every morph from the front, and move the arches until both rows show.
+- **Kit laid over skin.** Skin kept 5 cm inside the glove cuff and the boot came through as soon as a wrist or an ankle bent. Rule: delete skin to within 3 cm of the edge of what covers it, and measure the limb before sizing a cuff.
+- **Short hair from cellular noise.** Shells made of round cells looked like lizard skin at 0.6 m. Drawing 30 000 short strokes that follow the hair's growth into the shell texture fixed it.
+- **Few, wide beard cards.** 17 mm cards with a straight root edge looked like stuck-on leaves. Rule: narrow cards (about 10 mm), ragged roots, twice as many with one segment each, over painted stubble in three tones.
+- **Eyebrows as cards.** Rectangular ends showed at any width. Painted strokes hold up at 1 m; only the two bushy fighters keep cards.
+- **Garment edges cut on the body mesh.** Necklines followed the coarse triangles and came out wavy. Rule: split the triangles the edge crosses before cutting.
+- **Blender calls on worker threads.** Drawing text from a painter that runs in a thread pool crashed Blender with an access violation. Rule: make every Blender datablock before the threads start.

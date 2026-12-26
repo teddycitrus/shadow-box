@@ -111,6 +111,8 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
   let lastSent = '';
   const mine = new ConditionTracker(), theirs = new ConditionTracker();
   const spot = new THREE.Vector3(), tmp = new THREE.Vector3();
+  /** Middle of the opponent's head or body, where the marker sits. */
+  const centre = (at: Target) => foe!.zonePosition(`${at}-left`, new THREE.Vector3()).add(foe!.zonePosition(`${at}-right`, tmp)).multiplyScalar(0.5);
   const fighting = () => snap?.phase === 'round' && !snap.paused;
 
   input.onTick = (t) => {
@@ -125,7 +127,7 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
     for (const p of t.punches) {
       const { at, speed, ...punch } = p;
       const ms = Math.max(40, at + RULES.travelMs[punchKind(p.type)] - performance.now());
-      arms.punch(punch, ms);
+      arms.punch(punch, ms, foe ? centre(p.target) : undefined);
       sound.breathOut(Math.min(1, speed / 18));
       if (fighting()) link.punch(punch, at);
       lastSent = `${p.type} ${p.target} speed ${speed.toFixed(1)}, seen ${(performance.now() - at).toFixed(0)} ms ago`;
@@ -149,6 +151,7 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
         endPanel.classList.remove('on');
         hud.hideBanner();
         mine.reset();
+        stage.resetDamage();
         theirs.reset();
         foe?.reset();
         foe?.perform('intro');
@@ -294,7 +297,11 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
       arms.setCondition(c);
       sound.setCondition(c);
     }
-    if (them && live) foe?.setCondition(theirs.update(dt, them));
+    if (them && live) {
+      const c = theirs.update(dt, them);
+      foe?.setCondition(c);
+      sound.setOpponent(c);
+    }
 
     // Down on the canvas looking up at the lights, or back on the feet.
     const down = my?.status === 'down' ? 1 : 0;
@@ -305,8 +312,7 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
 
     if (foe) {
       ans = answer(aim, foeBody);
-      foe.zonePosition(`${aim}-left`, spot).add(foe.zonePosition(`${aim}-right`, tmp)).multiplyScalar(0.5);
-      reticle.update(!!fighting() && my?.status === 'up' && them?.status === 'up', aim, ans, spot, stage.camera, dt);
+      reticle.update(!!fighting() && my?.status === 'up' && them?.status === 'up', aim, ans, centre(aim), stage.camera, dt);
     }
 
     if (input.kind === 'camera') {

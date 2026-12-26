@@ -13,7 +13,7 @@ export type SfxName = (typeof SFX_NAMES)[number];
 let pitch = 1;
 
 /** Short feedback delay for a sense of space on big moments. */
-function reverb(ctx: AudioContext, out: AudioNode, wet = 0.35, time = 0.09, feedback = 0.45): AudioNode {
+function reverb(ctx: BaseAudioContext, out: AudioNode, wet = 0.35, time = 0.09, feedback = 0.45): AudioNode {
   const input = ctx.createGain();
   const delay = ctx.createDelay(1);
   delay.delayTime.value = time;
@@ -33,7 +33,7 @@ function reverb(ctx: AudioContext, out: AudioNode, wet = 0.35, time = 0.09, feed
 type Swell = { peak: number; attack: number; hold: number; release: number; from: number; to: number; q: number; at?: number };
 
 /** Crowd voice texture: band-passed noise with a pitch-like formant sweep. */
-function crowdSwell(ctx: AudioContext, out: AudioNode, opts: Swell): void {
+function crowdSwell(ctx: BaseAudioContext, out: AudioNode, opts: Swell): void {
   const len = opts.attack + opts.hold + opts.release + 0.1;
   const src = ctx.createBufferSource();
   src.buffer = noiseBuffer(ctx, len, true);
@@ -53,7 +53,7 @@ function crowdSwell(ctx: AudioContext, out: AudioNode, opts: Swell): void {
 }
 
 /** Scattered hand claps; `rising` makes them build instead of fade. */
-function claps(ctx: AudioContext, out: AudioNode, seconds: number, density: number, rising = false, start = ctx.currentTime): void {
+function claps(ctx: BaseAudioContext, out: AudioNode, seconds: number, density: number, rising = false, start = ctx.currentTime): void {
   for (let i = 0; i < seconds * density; i++) {
     const at = start + Math.random() * seconds;
     const src = ctx.createBufferSource();
@@ -72,7 +72,7 @@ function claps(ctx: AudioContext, out: AudioNode, seconds: number, density: numb
 
 const noiseCache = new Map<string, AudioBuffer>();
 
-function noiseBuffer(ctx: AudioContext, seconds: number, brown = false): AudioBuffer {
+function noiseBuffer(ctx: BaseAudioContext, seconds: number, brown = false): AudioBuffer {
   // Reuse short buffers; they are only ever read, and punches fire them constantly.
   const key = `${brown ? 'b' : 'w'}${Math.round(seconds * 100)}`;
   const hit = noiseCache.get(key);
@@ -91,7 +91,7 @@ function noiseBuffer(ctx: AudioContext, seconds: number, brown = false): AudioBu
   return buf;
 }
 
-function env(ctx: AudioContext, g: GainNode, peak: number, attack: number, decay: number, t = ctx.currentTime): void {
+function env(ctx: BaseAudioContext, g: GainNode, peak: number, attack: number, decay: number, t = ctx.currentTime): void {
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(peak, t + attack);
   g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
@@ -99,7 +99,7 @@ function env(ctx: AudioContext, g: GainNode, peak: number, attack: number, decay
 
 type NoiseHit = { freq: number; q: number; peak: number; decay: number; type?: BiquadFilterType; at?: number };
 
-function noiseHit(ctx: AudioContext, out: AudioNode, opts: NoiseHit): void {
+function noiseHit(ctx: BaseAudioContext, out: AudioNode, opts: NoiseHit): void {
   const t = opts.at ?? ctx.currentTime;
   const src = ctx.createBufferSource();
   src.buffer = noiseBuffer(ctx, opts.decay + 0.05);
@@ -113,7 +113,7 @@ function noiseHit(ctx: AudioContext, out: AudioNode, opts: NoiseHit): void {
   src.start(t);
 }
 
-function thump(ctx: AudioContext, out: AudioNode, from: number, to: number, peak: number, decay: number, t = ctx.currentTime): void {
+function thump(ctx: BaseAudioContext, out: AudioNode, from: number, to: number, peak: number, decay: number, t = ctx.currentTime): void {
   const o = ctx.createOscillator();
   o.type = 'sine';
   o.frequency.setValueAtTime(from * pitch, t);
@@ -125,7 +125,7 @@ function thump(ctx: AudioContext, out: AudioNode, from: number, to: number, peak
   o.stop(t + decay + 0.05);
 }
 
-function sweep(ctx: AudioContext, out: AudioNode, from: number, to: number, peak: number, len: number, q = 2.5): void {
+function sweep(ctx: BaseAudioContext, out: AudioNode, from: number, to: number, peak: number, len: number, q = 2.5): void {
   const t = ctx.currentTime;
   const src = ctx.createBufferSource();
   src.buffer = noiseBuffer(ctx, len + 0.05);
@@ -143,7 +143,7 @@ function sweep(ctx: AudioContext, out: AudioNode, from: number, to: number, peak
 }
 
 /** Inharmonic partials of a ring bell. */
-function bellStrike(ctx: AudioContext, out: AudioNode, base: number, peak: number, decay: number, t: number): void {
+function bellStrike(ctx: BaseAudioContext, out: AudioNode, base: number, peak: number, decay: number, t: number): void {
   for (const [ratio, amp] of [[1, 0.5], [2.76, 0.25], [5.4, 0.12], [8.93, 0.06]] as const) {
     const o = ctx.createOscillator();
     o.frequency.value = base * ratio;
@@ -156,7 +156,7 @@ function bellStrike(ctx: AudioContext, out: AudioNode, base: number, peak: numbe
 }
 
 /** Brass-like note: detuned saws through a lowpass that opens on the attack. */
-function brass(ctx: AudioContext, out: AudioNode, freq: number, t: number, len: number, peak: number): void {
+function brass(ctx: BaseAudioContext, out: AudioNode, freq: number, t: number, len: number, peak: number): void {
   const f = ctx.createBiquadFilter();
   f.type = 'lowpass';
   f.Q.value = 2;
@@ -181,7 +181,7 @@ function brass(ctx: AudioContext, out: AudioNode, freq: number, t: number, len: 
 }
 
 /** Builds `name` into `out`. `rate` shifts the pitch of percussive parts for variation. */
-export function playSynth(ctx: AudioContext, out: AudioNode, name: SfxName, rate = 1): void {
+export function playSynth(ctx: BaseAudioContext, out: AudioNode, name: SfxName, rate = 1): void {
   pitch = rate;
   try {
     build(ctx, out, name);
@@ -190,7 +190,7 @@ export function playSynth(ctx: AudioContext, out: AudioNode, name: SfxName, rate
   }
 }
 
-function build(ctx: AudioContext, out: AudioNode, name: SfxName): void {
+function build(ctx: BaseAudioContext, out: AudioNode, name: SfxName): void {
   const now = ctx.currentTime;
   switch (name) {
     case 'hit_light':
@@ -335,7 +335,7 @@ function build(ctx: AudioContext, out: AudioNode, name: SfxName): void {
 }
 
 /** Looping crowd murmur: brown noise through a band-pass with a slow swell. */
-export function startCrowd(ctx: AudioContext, out: AudioNode): GainNode {
+export function startCrowd(ctx: BaseAudioContext, out: AudioNode): GainNode {
   const src = ctx.createBufferSource();
   src.buffer = noiseBuffer(ctx, 4, true);
   src.loop = true;

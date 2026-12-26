@@ -1,3 +1,5 @@
+import type { Condition } from '../scene/contracts.ts';
+import { BodySound, type HitSound } from './body.ts';
 import { SFX_NAMES, playSynth, startCrowd, type SfxName } from './synth.ts';
 
 export const ANNOUNCER_LINES = {
@@ -58,11 +60,13 @@ const CROWD_FILE_GAIN = 0.2;
  * Sound manager. Uses a file from public/audio/ when one exists (for example hit_heavy.mp3 or
  * announcer_ko.mp3), otherwise falls back to the synthesizer and speechSynthesis.
  *
- * Graph: effects -> master -> compressor -> speakers; crowd loop -> excite -> duck -> master.
+ * Graph: effects, crowd and announcer -> room (muffled when the player is dazed) -> master;
+ * the player's own breath, heart and ringing ears -> master -> compressor -> limiter -> speakers.
  */
 export class Sound {
-  private ctx: AudioContext | null = null;
+  private ctx: BaseAudioContext | null = null;
   private out: GainNode | null = null;
+  private body: BodySound | null = null;
   private crowd: GainNode | null = null;
   private crowdExcite: GainNode | null = null;
   private crowdDuck: GainNode | null = null;
@@ -114,10 +118,14 @@ export class Sound {
   /** Must be called from a user gesture. Resolves once the audio files have loaded. */
   unlock(): Promise<void> {
     if (this.ctx) {
-      void this.ctx.resume();
+      if (this.ctx instanceof AudioContext) void this.ctx.resume();
       return this.loaded!;
     }
-    const ctx = new AudioContext();
+    return this.attach(new AudioContext());
+  }
+
+  /** Builds the graph in a context. Tests pass an OfflineAudioContext. */
+  attach(ctx: BaseAudioContext): Promise<void> {
     this.ctx = ctx;
     // Light bus compression glues layered hits together and keeps stacked moments from clipping.
     const comp = ctx.createDynamicsCompressor();
@@ -126,12 +134,26 @@ export class Sound {
     comp.ratio.value = 4;
     comp.attack.value = 0.003;
     comp.release.value = 0.25;
-    comp.connect(ctx.destination);
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -4;
+    limiter.knee.value = 0;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.001;
+    limiter.release.value = 0.08;
+    // Whatever is quicker than the limiter bends instead of clipping.
+    const bend = ctx.createWaveShaper();
+    bend.curve = softClip();
+    // Takes back the gain the limiter adds on its own.
+    const trim = ctx.createGain();
+    trim.gain.value = 0.78;
+    comp.connect(limiter).connect(trim).connect(bend).connect(ctx.destination);
     this.out = ctx.createGain();
     this.out.gain.value = this.muted ? 0 : MASTER;
     this.out.connect(comp);
+    this.body = new BodySound(ctx, this.out, () => this.rand());
+    this.body.quiet = this.muted;
     this.crowdDuck = ctx.createGain();
-    this.crowdDuck.connect(this.out);
+    this.crowdDuck.connect(this.body.crowd);
     this.crowdExcite = ctx.createGain();
     this.crowdExcite.connect(this.crowdDuck);
     this.loaded = this.loadOverrides();
@@ -139,15 +161,38 @@ export class Sound {
     return this.loaded;
   }
 
+  /** The player's own state, every frame: breath, heartbeat, ringing ears and how muffled the room is. */
+  setCondition(c: Condition): void {
+    this.body?.setCondition(c);
+  }
+
+  /** The opponent's state, every frame: a gassed one is heard breathing. */
+  setOpponent(c: Condition): void {
+    this.body?.setOpponent(c);
+  }
+
+  /** One punch arriving, or going past. */
+  hit(h: HitSound): void {
+    if (!this.body || this.muted) return;
+    this.body.hit(h, this.cueDelay);
+    if (h.taken && h.outcome === 'hit' && h.target === 'body' && h.strength > 0.45) this.body.winded(h.strength, this.cueDelay);
+  }
+
+  /** The player's own punch: a sharp breath out, a grunt when tired. strength 0 to 1. */
+  breathOut(strength: number): void {
+    if (this.body && !this.muted) this.body.breathOut(strength);
+  }
+
   setMuted(m: boolean): void {
     this.muted = m;
     if (this.out) this.out.gain.value = m ? 0 : MASTER;
+    if (this.body) this.body.quiet = m;
     if (m && 'speechSynthesis' in window) speechSynthesis.cancel();
     this.changed();
   }
 
   private async loadOverrides(): Promise<void> {
-    const wanted = [...SFX_NAMES, ...MUSIC_NAMES, 'crowd', ...Object.keys(ANNOUNCER_LINES).map((k) => `announcer_${k}`)];
+    const wanted = [...SFX_NAMES, ...MUSIC_NAMES, 'crowd', 'fight', ...Object.keys(ANNOUNCER_LINES).map((k) => `announcer_${k}`)];
     let present: string[] = [];
     try {
       const r = await fetch(`${import.meta.env.BASE_URL}audio-manifest`);
@@ -160,7 +205,9 @@ export class Sound {
       try {
         const r = await fetch(`${import.meta.env.BASE_URL}audio/${n}.mp3`);
         if (!r.ok || !(r.headers.get('content-type') ?? '').startsWith('audio')) return;
-        this.files.set(n, await this.ctx!.decodeAudioData(await r.arrayBuffer()));
+        const buf = await this.ctx!.decodeAudioData(await r.arrayBuffer());
+        if (n === 'fight') this.body!.bank.load(buf);
+        else this.files.set(n, buf);
       } catch {
         /* missing override: keep the synth */
       }
@@ -174,7 +221,7 @@ export class Sound {
     src.playbackRate.value = rate;
     const g = ctx.createGain();
     g.gain.value = gain;
-    src.connect(g).connect(this.out!);
+    src.connect(g).connect(this.body!.room);
     src.onended = () => g.disconnect();
     src.start(ctx.currentTime + delay);
   }
@@ -198,7 +245,7 @@ export class Sound {
       if (this.muted) return;
       const g = ctx.createGain();
       g.gain.value = gain;
-      g.connect(this.out!);
+      g.connect(this.body!.room);
       playSynth(ctx, g, name, rate);
       // Drop the per-call gain node once the longest synth tail has finished.
       setTimeout(() => g.disconnect(), 6000);
@@ -221,7 +268,7 @@ export class Sound {
     const t = ctx.currentTime + Math.max(0, delay + this.cueDelay);
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(MUSIC_GAIN, t + 0.8);
-    src.connect(g).connect(this.out!);
+    src.connect(g).connect(this.body!.room);
     src.start(t);
     const m = { src, g };
     this.music = m;
@@ -323,4 +370,15 @@ export class Sound {
   }
 }
 
+/** Straight up to 0.8, then flattening toward 0.97. */
+function softClip(): Float32Array<ArrayBuffer> {
+  const n = 2049, c = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 2 - 1, a = Math.abs(x);
+    c[i] = Math.sign(x) * (a < 0.8 ? a : 0.8 + 0.17 * Math.tanh((a - 0.8) / 0.17));
+  }
+  return c;
+}
+
+export type { HitSound } from './body.ts';
 export const sound = new Sound();

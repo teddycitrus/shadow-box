@@ -175,6 +175,8 @@ export function startSpectator(app: HTMLElement, link: MatchLink, opts: Spectato
     });
     sparks.update(dt);
     cams.update(dt, t);
+    // The title sits on the left, so the fight behind it moves over to the right.
+    if (opts.demo && innerWidth > 800) stage.camera.setViewOffset(innerWidth, innerHeight, -innerWidth * 0.17, 0, innerWidth, innerHeight);
   });
 
   return {

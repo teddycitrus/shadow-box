@@ -1,399 +1,464 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { apronTexture, bannerTexture, floorLogoTexture, glowTexture } from './fx.ts';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { buildBodies, buildCards, buildFlashes, crowdLight, type CrowdLight, type Placement } from './arena-crowd.ts';
+import { buildBeams, buildDust, buildHalos, buildPuffs, type Beam, type Puff } from './arena-fx.ts';
+import { arenaUniforms, bakedMaterial, makeWet, type ArenaUniforms } from './arena-materials.ts';
 
+/** Half the distance between opposite ropes, metres. */
 export const RING_HALF = 3.2;
 
-const RED = 0xc1121f;
-const BLUE = 0x1d4ed8;
+export type ArenaId = 'grand' | 'gym' | 'rooftop';
+/** normal: the fight. knockdown: the house goes dark around the ring. final: last round, hot and golden. */
+export type ArenaMood = 'normal' | 'knockdown' | 'final';
+/** 0 behind the player, 1 right, 2 behind the opponent, 3 left. */
+export type RopeSide = 0 | 1 | 2 | 3;
 
-/**
- * Bakes each placement of geo into its own copy and merges them into one geometry, so a set of
- * identical static parts sharing a material costs a single draw call.
- */
-function mergePlaced(geo: THREE.BufferGeometry, places: ((o: THREE.Object3D) => void)[]): THREE.BufferGeometry {
-  const o = new THREE.Object3D();
-  const parts = places.map((place) => {
-    o.position.set(0, 0, 0);
-    o.rotation.set(0, 0, 0);
-    o.scale.set(1, 1, 1);
-    place(o);
-    o.updateMatrix();
-    return geo.clone().applyMatrix4(o.matrix);
-  });
-  const merged = mergeGeometries(parts);
-  if (!merged) throw new Error('mergePlaced: incompatible geometries');
-  for (const p of parts) p.dispose();
-  geo.dispose();
-  return merged;
+export interface Arena {
+  readonly id: ArenaId;
+  readonly group: THREE.Group;
+  /** Lights for the fighters; the arena itself is baked and ignores them. The key is the only shadow caster. */
+  readonly lights: FighterLights;
+  /** Reflections for glossy materials, captured from the finished arena. */
+  readonly env: THREE.Texture;
+  update(t: number, dt: number): void;
+  /** Adds noise and movement to the crowd, 0 to 1. It dies down by itself. */
+  excite(k: number): void;
+  setMood(m: ArenaMood): void;
+  /** Somebody fell or was pushed into the ropes. */
+  ropeHit(side: RopeSide, strength?: number): void;
+  dispose(): void;
 }
 
-/** Reorders a box's six face groups so faces sharing a material draw together. */
-function groupBoxFaces(geo: THREE.BoxGeometry, faceMats: number[]): THREE.BoxGeometry {
-  const index = geo.index!;
-  const src = index.array;
-  const out = new (src.constructor as Uint16ArrayConstructor)(src.length);
-  const groups = geo.groups.slice();
-  geo.clearGroups();
-  let n = 0;
-  for (const m of [...new Set(faceMats)].sort((a, b) => a - b)) {
-    const start = n;
-    for (const g of groups) {
-      if (faceMats[g.materialIndex ?? 0] !== m) continue;
-      out.set(src.subarray(g.start, g.start + g.count), n);
-      n += g.count;
-    }
-    geo.addGroup(start, n - start, m);
-  }
-  geo.setIndex(new THREE.BufferAttribute(out, 1));
-  return geo;
+export interface FighterLights {
+  key: THREE.SpotLight;
+  rimA: THREE.DirectionalLight;
+  rimB: THREE.DirectionalLight;
+  fill: THREE.HemisphereLight;
 }
 
-/**
- * Night arena styled like a fighting-game stage: ring with ropes and corner pads, a centre
- * emblem, red and blue corner rim lights, a tiered crowd with camera flashes, hanging banners,
- * an LED ribbon and neon floor ring.
- */
-export function buildArena(scene: THREE.Scene): { update(t: number): void } {
-  scene.background = new THREE.Color(0x07040f);
-  scene.fog = new THREE.Fog(0x07040f, 10, 28);
-  scene.add(new THREE.HemisphereLight(0x5b4aa0, 0x140608, 0.4));
+interface LightSpec {
+  color: number;
+  k: number;
+  at: [number, number, number];
+}
 
-  const apron = apronTexture();
-  apron.wrapS = THREE.RepeatWrapping;
-  const apronMat = new THREE.MeshStandardMaterial({ map: apron, emissiveMap: apron, emissive: 0x555555, roughness: 0.7 });
-  const topMat = new THREE.MeshStandardMaterial({ color: 0x1b2a55, roughness: 0.9 });
-  // Sides use the apron, top and bottom the dark canvas: two draws instead of six.
-  const canvas = new THREE.Mesh(
-    groupBoxFaces(new THREE.BoxGeometry(RING_HALF * 2 + 0.6, 0.6, RING_HALF * 2 + 0.6), [0, 0, 1, 1, 0, 0]),
-    [apronMat, topMat],
-  );
-  canvas.position.y = -0.3;
-  canvas.receiveShadow = true;
-  scene.add(canvas);
+interface ArenaSpec {
+  background: number;
+  fog: { color: number; start: number; density: number; max: number };
+  key: LightSpec & { angle: number };
+  rimA: LightSpec;
+  rimB: LightSpec;
+  fill: { sky: number; ground: number; k: number };
+  env: number;
+  crowd: { front: number; frontK: number; frontAt: [number, number, number]; reach: number; rimL: number; rimLK: number; rimR: number; rimRK: number; ambient: number; ambientK: number };
+  /** Whether spotlights roam over the stands. */
+  sweeps: boolean;
+  flashes: number;
+  beams: Beam[];
+  puffs: Puff[];
+  dust?: { n: number; min: [number, number, number]; max: [number, number, number]; color: number; size: number };
+  /** Light that remains in the fighters' shadow; brighter baked light than this gets cut down to it. */
+  shade: number;
+  /** Material that gets wet reflections, and the box its surroundings stand on. */
+  wet?: { mats: string[]; min: [number, number, number]; max: [number, number, number]; at: [number, number, number] };
+}
 
-  const mat = new THREE.Mesh(
-    new THREE.PlaneGeometry(RING_HALF * 2 - 0.2, RING_HALF * 2 - 0.2),
-    new THREE.MeshStandardMaterial({ color: 0xd2ccbe, roughness: 0.9 }),
-  );
-  mat.rotation.x = -Math.PI / 2;
-  mat.position.y = 0.002;
-  mat.receiveShadow = true;
-  scene.add(mat);
+const SPECS: Record<ArenaId, ArenaSpec> = {
+  grand: {
+    background: 0x05060d,
+    fog: { color: 0x111836, start: 6, density: 0.036, max: 0.6 },
+    key: { color: 0xfff0dc, k: 190, at: [0.7, 7.2, 2.4], angle: 0.52 },
+    rimA: { color: 0xff3a48, k: 3.2, at: [-4.5, 3.6, -4.2] },
+    rimB: { color: 0x4a86ff, k: 3.6, at: [4.6, 3.8, -4.0] },
+    fill: { sky: 0xb8c4e8, ground: 0x8a7a68, k: 1.25 },
+    env: 0.55,
+    crowd: { front: 0xffe2c0, frontK: 1.7, frontAt: [0, 5.5, 0], reach: 8.5, rimL: 0x3f63ff, rimLK: 0.42, rimR: 0xc23cff, rimRK: 0.3, ambient: 0x5a6cb0, ambientK: 0.055 },
+    shade: 0xa09c9c,
+    sweeps: true,
+    flashes: 90,
+    beams: [],
+    puffs: [],
+  },
+  gym: {
+    background: 0x15110d,
+    fog: { color: 0x8a7458, start: 3, density: 0.03, max: 0.3 },
+    key: { color: 0xffd9a4, k: 330, at: [-7.4, 4.6, -1.2], angle: 0.34 },
+    rimA: { color: 0xffe6c4, k: 1.1, at: [2.2, 3.4, 4.6] },
+    rimB: { color: 0xbcd6ff, k: 1.3, at: [4.0, 3.2, -4.0] },
+    fill: { sky: 0xd8dfe8, ground: 0x9a7f60, k: 1.5 },
+    env: 0.6,
+    crowd: { front: 0xffe0b4, frontK: 1.3, frontAt: [-20, 11, 1], reach: 60, rimL: 0xffdca8, rimLK: 0.5, rimR: 0xbcd6ff, rimRK: 0.35, ambient: 0xc9c4b8, ambientK: 0.34 },
+    shade: 0x9aa0ac,
+    sweeps: false,
+    flashes: 0,
+    beams: [],
+    puffs: [],
+    dust: { n: 170, min: [-7.5, -0.2, -6.5], max: [3.5, 3.6, 4], color: 0xffdfae, size: 0.014 },
+  },
+  rooftop: {
+    background: 0x070a16,
+    fog: { color: 0x1a1428, start: 8, density: 0.02, max: 0.5 },
+    key: { color: 0xffe2bc, k: 150, at: [1.8, 6.0, 3.0], angle: 0.55 },
+    rimA: { color: 0xff3f8e, k: 3.4, at: [-4.4, 2.8, -4.2] },
+    rimB: { color: 0x37b8ff, k: 3.4, at: [4.8, 3.2, -3.6] },
+    fill: { sky: 0x8f9cd0, ground: 0x7a6a78, k: 1.0 },
+    env: 0.7,
+    crowd: { front: 0xffd8b0, frontK: 0.95, frontAt: [0, 4.5, 0], reach: 9, rimL: 0xff4f9a, rimLK: 0.5, rimR: 0x40b4ff, rimRK: 0.5, ambient: 0x6a6fa8, ambientK: 0.12 },
+    shade: 0x6c6680,
+    sweeps: false,
+    flashes: 14,
+    beams: [],
+    puffs: [],
+    wet: { mats: ['roof'], min: [-9.5, -0.7, -9.5], max: [9.5, 14, 9.5], at: [0, 1.4, 0] },
+  },
+};
 
-  const logo = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.5, 2.5),
-    new THREE.MeshStandardMaterial({ map: floorLogoTexture(), transparent: true, roughness: 0.8, depthWrite: false }),
-  );
-  logo.rotation.x = -Math.PI / 2;
-  logo.position.y = 0.004;
-  logo.receiveShadow = true;
-  scene.add(logo);
-
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ color: 0x0d0a16, roughness: 0.45 }));
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.y = -0.6;
-  scene.add(floor);
-
-  // Neon floor ring: red half on the red corner side, blue half on the blue side.
-  for (const [start, color] of [[Math.PI * 0.25, RED], [Math.PI * 1.25, BLUE]] as const) {
-    const neon = new THREE.Mesh(
-      new THREE.RingGeometry(5.3, 5.45, 64, 1, start, Math.PI),
-      new THREE.MeshBasicMaterial({ color, toneMapped: false }),
-    );
-    neon.material.color.multiplyScalar(2.2);
-    neon.rotation.x = -Math.PI / 2;
-    neon.position.y = -0.595;
-    scene.add(neon);
+/** Extra air per arena, tuned against the baked geometry. */
+function dressAir(): void {
+  const grand = SPECS.grand;
+  for (const [x, z, c] of [[-4.1, -4.1, 0xffe6c8], [4.1, -4.1, 0xffe6c8], [-4.1, 4.1, 0xffe6c8], [4.1, 4.1, 0xffe6c8], [0, -4.3, 0xfff2e0], [0, 4.3, 0xfff2e0]] as const) {
+    grand.beams.push({ from: [x, 7.0, z], to: [x * 0.25, 0, z * 0.25], color: c, r0: 0.16, r1: 1.5, k: 0.085 });
   }
-
-  const corners: [number, number, number][] = [
-    [-RING_HALF, -RING_HALF, RED], [RING_HALF, RING_HALF, BLUE],
-    [RING_HALF, -RING_HALF, 0xdddddd], [-RING_HALF, RING_HALF, 0xdddddd],
-  ];
-  // Corners of the same colour share one material and one merged mesh each for posts and pads.
-  const byColor = new Map<number, [number, number][]>();
-  for (const [x, z, color] of corners) byColor.set(color, [...(byColor.get(color) ?? []), [x, z]]);
-  for (const [color, spots] of byColor) {
-    const post = new THREE.Mesh(
-      mergePlaced(new THREE.CylinderGeometry(0.07, 0.07, 1.5, 12), spots.map(([x, z]) => (o) => o.position.set(x, 0.75, z))),
-      new THREE.MeshStandardMaterial({ color, roughness: 0.5 }),
-    );
-    post.castShadow = true;
-    scene.add(post);
-    const pad = new THREE.Mesh(
-      mergePlaced(new THREE.BoxGeometry(0.22, 0.95, 0.22), spots.map(([x, z]) => (o) => {
-        o.position.set(x * 0.985, 0.85, z * 0.985);
-        o.rotation.y = Math.PI / 4;
-      })),
-      new THREE.MeshStandardMaterial({ color, roughness: 0.45, emissive: color, emissiveIntensity: 0.25 }),
-    );
-    scene.add(pad);
+  for (const [x, z, c, s] of [[-7, -12, 0x3a5cff, 1.6], [7, -12, 0xff2e58, 1.6], [-3.4, -19.5, 0x9a4dff, 2.2], [3.4, -19.5, 0x3a8cff, 2.2]] as const) {
+    grand.beams.push({ from: [x, 9.5, z], to: [x * 0.8, -1, z * 0.62], color: c, r0: 0.12, r1: 1.3, k: 0.12, swing: s });
   }
+  grand.beams.push({ from: [-6, 11, -6], to: [0, 0, 0], color: 0xdfe8ff, r0: 0.12, r1: 1.7, k: 0.1, follow: 1 });
+  grand.beams.push({ from: [6, 11, 6], to: [0, 0, 0], color: 0xdfe8ff, r0: 0.12, r1: 1.7, k: 0.1, follow: 2 });
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + 0.5;
+    grand.puffs.push({ at: [Math.sin(a) * 11, 3.2, Math.cos(a) * 11], w: 15, h: 6.5, color: 0x5a74d8, k: 0.055, rise: 0 });
+  }
+  const roof = SPECS.rooftop;
+  roof.puffs.push(
+    { at: [-6.3, 1.7, -6.6], w: 1.9, h: 3.4, color: 0xc7a9d8, k: 0.16, rise: 1 },
+    { at: [7.0, 1.6, 2.4], w: 1.6, h: 3.0, color: 0xc7b0c8, k: 0.12, rise: 1 },
+  );
+}
+dressAir();
 
-  const ropeMat = new THREE.MeshStandardMaterial({ color: 0xf2eee4, roughness: 0.5 });
-  const ropeRed = new THREE.MeshStandardMaterial({ color: 0xd0141c, roughness: 0.5, emissive: 0x500006 });
-  // All twelve ropes merged into one mesh per material (white top and bottom, red middle).
-  const ropePlaces = (h: number) => [0, 1, 2, 3].map((side) => (o: THREE.Object3D) => {
-    o.rotation.z = Math.PI / 2;
-    if (side >= 2) o.rotation.y = Math.PI / 2;
-    const off = side % 2 === 0 ? -RING_HALF : RING_HALF;
-    if (side < 2) o.position.set(0, h, off);
-    else o.position.set(off, h, 0);
+const files = new Map<string, Promise<unknown>>();
+/** Shared by every arena on the page: people and their textures load once. */
+function once<T>(key: string, load: () => Promise<T>): Promise<T> {
+  let p = files.get(key) as Promise<T> | undefined;
+  if (!p) {
+    p = load();
+    files.set(key, p);
+    p.catch(() => files.delete(key));
+  }
+  return p;
+}
+
+interface People {
+  color: THREE.Texture;
+  shade: THREE.Texture;
+  skin: THREE.Texture;
+  models: Map<string, THREE.BufferGeometry>;
+}
+
+function loadPeople(): Promise<People> {
+  return once('people', async () => {
+    const tex = async (f: string, flipY = true) => {
+      const t = await new THREE.TextureLoader().loadAsync(`/arenas/${f}`);
+      t.flipY = flipY;
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 2;
+      return t;
+    };
+    const [color, shade, skin, gltf] = await Promise.all([
+      tex('crowd_color.webp'), tex('crowd_shade.webp'), tex('people_skin.webp', false), new GLTFLoader().loadAsync('/arenas/people.glb'),
+    ]);
+    const models = new Map<string, THREE.BufferGeometry>();
+    gltf.scene.traverse((o) => {
+      if (o instanceof THREE.Mesh) models.set(o.name, o.geometry as THREE.BufferGeometry);
+    });
+    return { color, shade, skin, models };
   });
-  const ropeGeo = () => new THREE.CylinderGeometry(0.025, 0.025, RING_HALF * 2, 8);
-  scene.add(
-    new THREE.Mesh(mergePlaced(ropeGeo(), [...ropePlaces(0.45), ...ropePlaces(1.25)]), ropeMat),
-    new THREE.Mesh(mergePlaced(ropeGeo(), ropePlaces(0.85)), ropeRed),
-  );
+}
 
-  const crowd = buildCrowd();
-  scene.add(crowd.mesh, crowd.flashes);
-
-  const led = buildLedRibbon();
-  scene.add(led.mesh);
-
-  const banners = buildBanners();
-  scene.add(banners.group);
-
-  scene.add(buildTruss());
-
-  const cone = (x: number, y: number, z: number, angle: number, c: number, op: number, tx = 0, ty = 0, tz = 0) => {
-    const len = Math.hypot(x - tx, y - ty, z - tz);
-    const m = new THREE.Mesh(
-      new THREE.ConeGeometry(Math.tan(angle) * len, len, 32, 1, true),
-      // Additive and depth-write free, so drawing both faces in one pass looks the same as two.
-      new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, forceSinglePass: true }),
-    );
-    m.position.set((x + tx) / 2, (y + ty) / 2, (z + tz) / 2);
-    m.lookAt(tx, ty, tz);
-    m.rotateX(-Math.PI / 2);
-    scene.add(m);
-    return m;
-  };
-
-  const key = new THREE.SpotLight(0xfff1d6, 70, 20, Math.PI / 7, 0.5, 1.2);
-  key.position.set(0, 9, 0);
+/** The same four lights in every arena, so swapping arenas never recompiles the fighters' shaders. */
+function lightRig(id: ArenaId): FighterLights {
+  const s = SPECS[id];
+  const key = new THREE.SpotLight(s.key.color, s.key.k, 0, s.key.angle, 0.6, 2);
+  key.position.set(...s.key.at);
+  key.target.position.set(0, 0.6, -0.2);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);
-  scene.add(key, key.target);
-  cone(0, 9, 0, Math.PI / 7, 0xfff1d6, 0.035);
-
-  // Corner rim lights: saturated red and blue from opposite corners, swaying slowly.
-  const rims: { light: THREE.SpotLight; base: THREE.Vector3; cone: THREE.Mesh }[] = [];
-  for (const [x, z, c] of [[-4.6, -4.6, 0xff2a3c], [4.6, 4.6, 0x2a62ff]] as const) {
-    const s = new THREE.SpotLight(c, 32, 18, Math.PI / 6, 0.55, 1.1);
-    s.position.set(x, 4.2, z);
-    s.target.position.set(0, 1.1, 0);
-    scene.add(s, s.target);
-    rims.push({ light: s, base: s.position.clone(), cone: cone(x, 4.2, z, Math.PI / 9, c, 0.03, 0, 0.6, 0) });
-  }
-
-  // Everything built so far is static except the swaying banners and the moving rim lights, so
-  // compute those local matrices once instead of recomposing them every frame.
-  const moving = new Set<THREE.Object3D>([...banners.moving, ...rims.map((r) => r.light)]);
-  for (const child of scene.children) {
-    child.traverse((o) => {
-      if (moving.has(o)) return;
-      o.updateMatrix();
-      o.matrixAutoUpdate = false;
-    });
-  }
-
-  return {
-    update(t: number) {
-      crowd.update(t);
-      led.update(t);
-      banners.update(t);
-      for (let i = 0; i < rims.length; i++) {
-        const r = rims[i];
-        r.light.position.set(r.base.x + Math.sin(t * 0.4 + i * 2) * 0.8, r.base.y, r.base.z + Math.cos(t * 0.33 + i) * 0.8);
-        r.light.intensity = 30 + Math.sin(t * 1.7 + i * 3) * 4;
-      }
-    },
+  key.shadow.camera.near = 2;
+  key.shadow.camera.far = 14;
+  key.shadow.radius = 6;
+  key.shadow.bias = -0.0006;
+  key.shadow.normalBias = 0.02;
+  const rim = (l: LightSpec) => {
+    const d = new THREE.DirectionalLight(l.color, l.k);
+    d.position.set(...l.at);
+    d.target.position.set(0, 1.1, 0);
+    return d;
   };
+  return { key, rimA: rim(s.rimA), rimB: rim(s.rimB), fill: new THREE.HemisphereLight(s.fill.sky, s.fill.ground, s.fill.k) };
 }
 
-function buildCrowd(): { mesh: THREE.InstancedMesh; flashes: THREE.Points; update(t: number): void } {
-  const geo = new THREE.CapsuleGeometry(0.22, 0.5, 4, 8);
-  const mat = new THREE.MeshStandardMaterial({ color: 0x1a1c24, roughness: 1 });
-  const seats: { x: number; y: number; z: number; phase: number }[] = [];
-  for (let row = 0; row < 7; row++) {
-    const r = RING_HALF + 3 + row * 1.1;
-    const n = Math.floor(r * 7);
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 + row * 0.2;
-      seats.push({ x: Math.cos(a) * r, y: -0.2 + row * 0.55, z: Math.sin(a) * r, phase: Math.random() * 10 });
-    }
-  }
-  const mesh = new THREE.InstancedMesh(geo, mat, seats.length);
-  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  const color = new THREE.Color();
-  // Red-corner side of the crowd leans red, blue-corner side leans blue.
-  seats.forEach((s, i) => {
-    const side = (s.x + s.z) / Math.hypot(s.x, s.z);
-    const hue = side < 0 ? 0.98 + Math.random() * 0.04 : 0.62 + Math.random() * 0.04;
-    mesh.setColorAt(i, color.setHSL(hue % 1, 0.35 + Math.abs(side) * 0.15, 0.07 + Math.random() * 0.08));
+function rigObjects(l: FighterLights): THREE.Object3D[] {
+  return [l.key, l.key.target, l.rimA, l.rimA.target, l.rimB, l.rimB.target, l.fill];
+}
+
+/** Local matrices are computed once; nothing in the arena moves on the CPU. */
+function freeze(o: THREE.Object3D): void {
+  o.traverse((c) => {
+    c.updateMatrix();
+    c.matrixAutoUpdate = false;
   });
-  const m = new THREE.Matrix4();
-  let excitement = 0;
-
-  // Camera flashes and phone lights scattered over the stands.
-  const FLASHES = 90;
-  const fpos = new Float32Array(FLASHES * 3);
-  const fcol = new Float32Array(FLASHES * 3);
-  const level = new Float32Array(FLASHES);
-  for (let i = 0; i < FLASHES; i++) {
-    const s = seats[Math.floor(Math.random() * seats.length)];
-    fpos.set([s.x, s.y + 0.55, s.z], i * 3);
-  }
-  const fgeo = new THREE.BufferGeometry();
-  fgeo.setAttribute('position', new THREE.BufferAttribute(fpos, 3));
-  fgeo.setAttribute('color', new THREE.BufferAttribute(fcol, 3));
-  const flashes = new THREE.Points(fgeo, new THREE.PointsMaterial({
-    size: 0.5, map: glowTexture(), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-  }));
-  let lastT = 0;
-
-  const update = (t: number) => {
-    const dt = Math.min(0.05, Math.max(0, t - lastT));
-    lastT = t;
-    excitement *= 0.98;
-    // Only the y translation changes after the first frame, so write it straight into the buffer.
-    const im = mesh.instanceMatrix.array;
-    const speed = 2 + excitement * 6;
-    const amp = 0.03 + excitement * 0.25;
-    for (let i = 0; i < seats.length; i++) {
-      const s = seats[i];
-      const bob = Math.max(0, Math.sin(t * speed + s.phase)) * amp;
-      im[i * 16 + 13] = s.y + bob;
-    }
-    mesh.instanceMatrix.needsUpdate = true;
-    const rate = 0.25 + excitement * 3;
-    const decay = Math.exp(-dt * 9);
-    for (let i = 0; i < FLASHES; i++) {
-      level[i] *= decay;
-      if (Math.random() < rate * dt * 0.6) level[i] = 1;
-      const v = level[i] * 1.6;
-      fcol[i * 3] = v;
-      fcol[i * 3 + 1] = v;
-      fcol[i * 3 + 2] = v * 0.95;
-    }
-    fgeo.getAttribute('color').needsUpdate = true;
-  };
-  seats.forEach((s, i) => mesh.setMatrixAt(i, m.makeTranslation(s.x, s.y, s.z)));
-  update(0);
-  (mesh.userData as { excite?: (k: number) => void }).excite = (k) => (excitement = Math.min(1, excitement + k));
-  return { mesh, flashes, update };
 }
 
-/** Scrolling LED ribbon ringing the top of the stands. */
-function buildLedRibbon(): { mesh: THREE.Mesh; update(t: number): void } {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 32;
-  const g = c.getContext('2d')!;
-  const cols = ['#c1121f', '#f5c542', '#1d4ed8', '#ffffff'];
-  for (let i = 0; i < 16; i++) {
-    g.fillStyle = cols[i % 4];
-    g.beginPath();
-    const x = i * 32;
-    g.moveTo(x, 0);
-    g.lineTo(x + 20, 0);
-    g.lineTo(x + 32, 16);
-    g.lineTo(x + 20, 32);
-    g.lineTo(x, 32);
-    g.lineTo(x + 12, 16);
-    g.closePath();
-    g.fill();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.repeat.set(10, 1);
-  const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, toneMapped: false });
-  mat.color.setScalar(0.5);
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(13.6, 13.6, 0.4, 96, 1, true), mat);
-  mesh.position.y = 3.9;
-  return { mesh, update: (t) => (tex.offset.x = (t * 0.08) % 1) };
-}
-
-/** Banners hanging from the rafters with original abstract corner art. */
-function buildBanners(): { group: THREE.Group; moving: THREE.Object3D[]; update(t: number): void } {
+/** Loads one arena, puts it in the scene with its lights and reflections, and returns its controls. */
+export async function loadArena(id: ArenaId, scene: THREE.Scene, renderer: THREE.WebGLRenderer): Promise<Arena> {
+  const spec = SPECS[id];
+  const [gltf, people] = await Promise.all([new GLTFLoader().loadAsync(`/arenas/${id}.glb`), loadPeople()]);
+  const u = arenaUniforms(spec.fog.color, spec.fog.start, spec.fog.density, spec.fog.max);
+  const light = crowdLight();
   const group = new THREE.Group();
-  const geo = new THREE.PlaneGeometry(1.1, 4.4);
-  const styles: [string, string][] = [['#a50f1c', '#f5c542'], ['#173fa8', '#ffffff'], ['#1a1530', '#f5c542'], ['#a50f1c', '#ffffff'], ['#173fa8', '#f5c542']];
-  const items: { m: THREE.Mesh; phase: number }[] = [];
-  const N = 10;
-  for (let i = 0; i < N; i++) {
-    const a = (i / N) * Math.PI * 2 + Math.PI / N;
-    const [base, accent] = styles[i % styles.length];
-    const tex = bannerTexture(base, accent, i + 1);
-    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
-      map: tex, emissiveMap: tex, emissive: 0x666666, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8,
-      // A flat banner never overlaps itself, so one double-sided pass matches the default two-pass draw.
-      forceSinglePass: true,
-    }));
-    const r = 8.2;
-    m.position.set(Math.cos(a) * r, 5.5, Math.sin(a) * r);
-    m.lookAt(0, 5.5, 0);
+  group.name = `arena-${id}`;
+  const own: { dispose(): void }[] = [];
+  const wetMats: THREE.ShaderMaterial[] = [];
+  let seats: number[] = [];
+  let bodies: Placement[] = [];
+  let halos: number[] = [];
+
+  const meshes: THREE.Mesh[] = [];
+  gltf.scene.updateMatrixWorld(true);
+  gltf.scene.traverse((o) => {
+    if (o.userData.crowd) seats = o.userData.crowd as number[];
+    if (o.userData.halos) halos = o.userData.halos as number[];
+    if (o.userData.people) bodies = JSON.parse(o.userData.people as string) as Placement[];
+    if (o instanceof THREE.Mesh) meshes.push(o);
+  });
+  for (const m of meshes) {
+    const src = m.material as THREE.MeshStandardMaterial;
+    // Primitives of one Blender object arrive as siblings named after it.
+    const kind = (['sway', 'rope', 'receive', 'emit'] as const).find((k) => m.name.startsWith(k) || m.parent?.name.startsWith(k)) ?? 'static';
+    const mat = bakedMaterial(src, kind, u, spec.shade);
+    m.applyMatrix4(m.parent!.matrixWorld);
+    m.material = mat;
+    m.receiveShadow = kind === 'receive';
+    if (kind === 'sway' || kind === 'rope') m.frustumCulled = false;
+    m.renderOrder = mat.transparent ? 2 : kind === 'receive' ? 0 : 1;
+    if (spec.wet?.mats.includes(mat.name)) wetMats.push(mat);
     group.add(m);
-    items.push({ m, phase: Math.random() * 6 });
+    own.push(m.geometry, mat, ...[src.map, src.emissiveMap].filter((t): t is THREE.Texture => !!t));
+    src.dispose();
   }
-  // The hanging bars ride on their swaying banners; one instanced draw covers all ten.
-  const bars = new THREE.InstancedMesh(new THREE.BoxGeometry(1.3, 0.05, 0.05), new THREE.MeshStandardMaterial({ color: 0x222222 }), N);
-  bars.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  group.add(bars);
-  const barLocal = new THREE.Matrix4().makeTranslation(0, 2.2, 0);
-  const barM = new THREE.Matrix4();
-  const sync = () => {
-    for (let i = 0; i < N; i++) {
-      const { m } = items[i];
-      m.updateMatrix();
-      bars.setMatrixAt(i, barM.multiplyMatrices(m.matrix, barLocal));
-    }
-    bars.instanceMatrix.needsUpdate = true;
-  };
-  for (const { m } of items) m.matrixAutoUpdate = false;
-  sync();
-  // The sway moves each bar by a few centimetres at most; pad the bounds so culling stays safe.
-  bars.computeBoundingSphere();
-  bars.boundingSphere!.radius += 0.25;
-  return {
+
+  if (seats.length) {
+    const cards = buildCards(seats, people, u, light);
+    cards.renderOrder = 1;
+    group.add(cards);
+    own.push(cards.geometry, cards.material as THREE.Material);
+  }
+  if (bodies.length) {
+    const b = buildBodies(people.models, people.skin, bodies, u, light);
+    group.add(b);
+    own.push(b.geometry, b.material as THREE.Material);
+  }
+  const spots: THREE.Vector3[] = [];
+  for (let i = 0; i < seats.length; i += 4) spots.push(new THREE.Vector3(seats[i], seats[i + 1] + (seats[i + 3] ? 1.62 : 1.3), seats[i + 2]));
+  const flashes = spec.flashes && spots.length ? buildFlashes(spots, spec.flashes, 11) : null;
+  const air: THREE.Object3D[] = [];
+  if (spec.beams.length) air.push(buildBeams(spec.beams, u, light));
+  if (spec.puffs.length) air.push(buildPuffs(spec.puffs, u));
+  if (halos.length) air.push(buildHalos(halos, u));
+  if (spec.dust) {
+    const d = spec.dust;
+    air.push(buildDust(d.n, new THREE.Vector3(...d.min), new THREE.Vector3(...d.max), d.color, d.size, u));
+  }
+  for (const o of [...air, ...(flashes ? [flashes.object] : [])]) {
+    o.renderOrder = 3;
+    const m = o as THREE.Mesh;
+    own.push(m.geometry, m.material as THREE.Material);
+  }
+
+  // Crowd light levels; update() scales them with the mood.
+  const front = new THREE.Color(spec.crowd.front).multiplyScalar(spec.crowd.frontK);
+  const rimL = new THREE.Color(spec.crowd.rimL).multiplyScalar(spec.crowd.rimLK);
+  const rimR = new THREE.Color(spec.crowd.rimR).multiplyScalar(spec.crowd.rimRK);
+  light.uAmbient.value.set(spec.crowd.ambient).multiplyScalar(spec.crowd.ambientK);
+  light.uFrontAt.value.set(...spec.crowd.frontAt);
+  light.uReach.value = spec.crowd.reach;
+  light.uFront.value.copy(front);
+  light.uRimL.value.copy(rimL);
+  light.uRimR.value.copy(rimR);
+
+  freeze(group);
+  group.updateMatrixWorld(true);
+
+  // One look around from the middle of the ring gives the fighters their reflections and the wet roof its mirror.
+  const cube = new THREE.WebGLCubeRenderTarget(spec.wet ? 512 : 256, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  const at = new THREE.Vector3(...(spec.wet?.at ?? [0, 1.3, 0]));
+  const probe = new THREE.CubeCamera(0.3, 200, cube);
+  probe.position.copy(at);
+  probe.updateMatrixWorld(true);
+  const clear = renderer.getClearColor(new THREE.Color()), clearA = renderer.getClearAlpha();
+  renderer.setClearColor(spec.background, 1);
+  probe.update(renderer, group as unknown as THREE.Scene);
+  renderer.setClearColor(clear, clearA);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envTarget = pmrem.fromCubemap(cube.texture);
+  pmrem.dispose();
+  own.push(envTarget);
+  if (spec.wet) {
+    for (const m of wetMats) makeWet(m, { env: cube.texture, min: new THREE.Vector3(...spec.wet.min), max: new THREE.Vector3(...spec.wet.max), at });
+    own.push(cube);
+  } else cube.dispose();
+  for (const o of [...air, ...(flashes ? [flashes.object] : [])]) group.add(o);
+
+  const lights = lightRig(id);
+  const rig = rigObjects(lights);
+  const base = { key: lights.key.intensity, rimA: lights.rimA.intensity, rimB: lights.rimB.intensity, fill: lights.fill.intensity };
+  const rimAColor = lights.rimA.color.clone(), rimBColor = lights.rimB.color.clone();
+  const gold = new THREE.Color(0xffb43a), alarm = new THREE.Color(0xff1e24);
+
+  scene.add(group, ...rig);
+  scene.background = new THREE.Color(spec.background);
+  scene.environment = envTarget.texture;
+  scene.environmentIntensity = spec.env;
+  scene.fog = null;
+  await renderer.compileAsync(group, new THREE.PerspectiveCamera(), scene).catch(() => undefined);
+
+  let mood: ArenaMood = 'normal';
+  /** How far each mood has faded in. */
+  const mix = { knockdown: 0, final: 0 };
+  let excitement = 0;
+  const rope = Array.from({ length: 4 }, () => ({ x: 0, v: 0 }));
+  const tint = new THREE.Color();
+  const fog = u.uFogColor.value.clone();
+
+  const arena: Arena = {
+    id,
     group,
-    moving: items.map((it) => it.m),
+    lights,
+    env: envTarget.texture,
+    update(t, dt) {
+      u.uTime.value = t % 3600;
+      excitement *= Math.exp(-dt * 0.55);
+      const e = Math.min(1, excitement + mix.final * 0.16 + mix.knockdown * 0.35);
+      light.uExcite.value += (e - light.uExcite.value) * Math.min(1, dt * 6);
+      for (const m of ['knockdown', 'final'] as const) mix[m] += ((mood === m ? 1 : 0) - mix[m]) * Math.min(1, dt * (mood === m ? 3 : 1.4));
+      const { knockdown: kd, final: fin } = mix;
+
+      // Knockdown: the house drops away around a lit ring and the rims pulse red. Final: hot and golden.
+      const room = (1 - 0.6 * kd) * (1 + 0.12 * fin);
+      u.uLight.value.setRGB(room * (1 + 0.14 * fin + 0.22 * kd), room * (1 - 0.02 * fin - 0.08 * kd), room * (1 - 0.18 * fin));
+      u.uRing.value.setRGB(1 + 0.04 * fin, 1 - 0.03 * kd, 1 + 0.02 * kd - 0.07 * fin);
+      u.uGlow.value.setRGB(1 + 0.25 * fin - 0.45 * kd, 1 + 0.12 * fin - 0.62 * kd, 1 - 0.05 * fin - 0.55 * kd);
+      const pulse = 0.5 + 0.5 * Math.sin(t * 5.2);
+      lights.key.intensity = base.key * (1 + 0.05 * fin);
+      lights.rimA.color.copy(rimAColor).lerp(gold, fin * 0.75).lerp(alarm, kd * 0.9);
+      lights.rimB.color.copy(rimBColor).lerp(gold, fin * 0.45).lerp(alarm, kd * 0.75);
+      lights.rimA.intensity = base.rimA * (1 + 0.5 * fin + kd * (0.4 + 0.8 * pulse));
+      lights.rimB.intensity = base.rimB * (1 + 0.35 * fin + kd * (0.4 + 0.8 * (1 - pulse)));
+      lights.fill.intensity = base.fill * (1 - 0.4 * kd);
+      light.uFront.value.copy(front).multiplyScalar((1 - 0.62 * kd) * (1 + 0.25 * light.uExcite.value));
+      light.uRimL.value.copy(rimL).lerp(tint.copy(gold).multiplyScalar(spec.crowd.rimLK * 2), fin * 0.8).lerp(tint.copy(alarm).multiplyScalar(spec.crowd.rimLK * 1.3), kd * 0.85).multiplyScalar(1 + 0.4 * light.uExcite.value);
+      light.uRimR.value.copy(rimR).lerp(tint.copy(gold).multiplyScalar(spec.crowd.rimRK * 2), fin * 0.55).lerp(tint.copy(alarm).multiplyScalar(spec.crowd.rimRK * 1.6), kd * 0.85);
+      u.uFogColor.value.copy(fog).lerp(tint.setRGB(0.05, 0.028, 0.008), fin * 0.45).lerp(tint.setRGB(0.028, 0.002, 0.004), kd * 0.8 * (spec.wet || spec.sweeps ? 1 : 0.3));
+
+      if (spec.sweeps) {
+        const speed = 1 + 1.4 * light.uExcite.value;
+        const on = 0.18 + 0.7 * light.uExcite.value + 0.25 * fin;
+        const a = t * 0.23 * speed, b = t * 0.19 * speed + 2.4;
+        light.uSweepA.value.set(Math.sin(a) * 13, Math.cos(a * 0.8) * 13, 3.2, on);
+        light.uSweepB.value.set(Math.sin(b) * 13, Math.cos(b * 0.9) * 13, 3.2, on);
+      }
+      if (flashes) {
+        flashes.excite.value = light.uExcite.value;
+        flashes.update(t, dt);
+      }
+      // Each rope side is a damped spring; the shader spreads its travel along the rope.
+      const h = Math.min(dt, 1 / 30);
+      rope.forEach((r, i) => {
+        r.v += (-420 * r.x - 7.5 * r.v) * h;
+        r.x += r.v * h;
+        u.uRope.value[i] = r.x;
+      });
+    },
+    excite(k) {
+      excitement = Math.min(1.1, excitement + k);
+    },
+    setMood(m) {
+      mood = m;
+    },
+    ropeHit(side, strength = 1) {
+      rope[side].v += 4.2 * strength;
+    },
+    dispose() {
+      scene.remove(group, ...rig);
+      if (scene.environment === envTarget.texture) scene.environment = null;
+      lights.key.shadow.dispose();
+      for (const o of own) o.dispose();
+    },
+  };
+  group.userData.excite = (k: number) => arena.excite(k);
+  arena.update(0, 0.016);
+  return arena;
+}
+
+export interface ArenaSlot {
+  update(t: number): void;
+  /** Resolves with the real arena once it has replaced the placeholder. */
+  readonly ready: Promise<Arena>;
+  /** The arena on screen, null while the placeholder stands in. */
+  readonly arena: Arena | null;
+}
+
+/**
+ * Synchronous entry for Stage: puts a dark lit canvas in the scene at once and swaps the arena in when
+ * it has loaded. The renderer is picked up from the first frame.
+ */
+export function buildArena(scene: THREE.Scene, id: ArenaId = 'grand'): ArenaSlot {
+  const spec = SPECS[id];
+  scene.background = new THREE.Color(spec.background);
+  const hold = new THREE.Group();
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(7.9, 7.9), new THREE.MeshStandardMaterial({ color: 0x4a4a4e, roughness: 0.95 }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  hold.add(floor, ...rigObjects(lightRig(id)));
+  scene.add(hold);
+
+  let arena: Arena | null = null;
+  let last = 0;
+  const before = scene.onBeforeRender;
+  const ready = new Promise<Arena>((resolve, reject) => {
+    scene.onBeforeRender = (renderer, ...rest) => {
+      scene.onBeforeRender = before;
+      before.call(scene, renderer, ...rest);
+      // Out of the running frame: loading renders the reflection cube.
+      setTimeout(() => {
+        loadArena(id, scene, renderer as THREE.WebGLRenderer).then((a) => {
+          scene.remove(hold);
+          floor.geometry.dispose();
+          floor.material.dispose();
+          arena = a;
+          resolve(a);
+        }, reject);
+      }, 0);
+    };
+  });
+  // The placeholder stays usable if a file is missing.
+  ready.catch((e: unknown) => console.error('arena failed to load', e));
+  return {
+    ready,
+    get arena() {
+      return arena;
+    },
     update(t) {
-      for (const it of items) it.m.rotation.z = Math.sin(t * 0.6 + it.phase) * 0.015;
-      sync();
+      const dt = Math.min(0.05, Math.max(0, t - last));
+      last = t;
+      arena?.update(t, dt);
     },
   };
 }
 
-/** Square lighting truss over the ring with glowing lamp heads. */
-function buildTruss(): THREE.Group {
-  const g = new THREE.Group();
-  const metal = new THREE.MeshStandardMaterial({ color: 0x2a2a33, roughness: 0.6, metalness: 0.5 });
-  const lamp = new THREE.MeshBasicMaterial({ color: 0xfff4dc, toneMapped: false });
-  const H = 7.5, S = 4.2;
-  const beams: ((o: THREE.Object3D) => void)[] = [];
-  const heads: ((o: THREE.Object3D) => void)[] = [];
-  for (let i = 0; i < 4; i++) {
-    const along = i % 2 === 0;
-    const off = i < 2 ? -S : S;
-    beams.push((o) => {
-      o.position.set(along ? 0 : off, H, along ? off : 0);
-      if (!along) o.rotation.y = Math.PI / 2;
-    });
-    for (let k = -2; k <= 2; k++) heads.push((o) => o.position.set(along ? k * 1.6 : off, H - 0.2, along ? off : k * 1.6));
-  }
-  // Four beams and twenty lamp heads, merged into one mesh each.
-  g.add(
-    new THREE.Mesh(mergePlaced(new THREE.BoxGeometry(S * 2 + 0.3, 0.25, 0.25), beams), metal),
-    new THREE.Mesh(mergePlaced(new THREE.CylinderGeometry(0.16, 0.16, 0.05, 16), heads), lamp),
-  );
-  return g;
-}
-
+/** Reaches the arena through the scene, for callers that only hold the scene. */
 export function exciteCrowd(scene: THREE.Scene, k: number): void {
   scene.traverse((o) => (o.userData as { excite?: (k: number) => void }).excite?.(k));
 }
+
+export type { ArenaUniforms, CrowdLight };
