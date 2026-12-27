@@ -12,7 +12,7 @@ import { ConditionTracker } from '../scene/condition.ts';
 import type { Fighter3D } from '../scene/contracts.ts';
 import { RiggedFighter } from '../scene/fighter.ts';
 import { FirstPersonArms, Sparks } from '../scene/fp.ts';
-import { Stage } from '../scene/stage.ts';
+import { HEAD_GAIN, Stage } from '../scene/stage.ts';
 import { FACE_BELOW_EYE, type P3 } from '../tracking/arms3d.ts';
 import type { InputSource, Thrown } from '../tracking/input.ts';
 import type { SessionLog } from '../tracking/session.ts';
@@ -227,6 +227,11 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
         spot.copy(stage.camera.position);
         if (ev.punch.target === 'body') spot.y -= 0.45;
         spot.z -= 0.12;
+        // A person online may have thrown at where the head was a moment ago: then it goes past, for all to see.
+        if (ev.punch.off) {
+          spot.x -= ev.punch.off.x * HEAD_GAIN.x;
+          spot.y -= ev.punch.off.y * HEAD_GAIN.y;
+        }
         foe?.punch(ev.punch, ev.ms, spot);
         if (!opts.practice) cue.show(ev.punch, ev.ms, performance.now());
         break;

@@ -10,7 +10,7 @@ import { ConditionTracker } from '../scene/condition.ts';
 import type { Fighter3D } from '../scene/contracts.ts';
 import { RiggedFighter } from '../scene/fighter.ts';
 import { Sparks } from '../scene/fp.ts';
-import { Stage } from '../scene/stage.ts';
+import { HEAD_GAIN, Stage } from '../scene/stage.ts';
 import { callRound, commonEvent } from '../ui/announce.ts';
 import { h } from '../ui/dom.ts';
 import { Hud } from '../ui/hud.ts';
@@ -56,7 +56,7 @@ export function startSpectator(app: HTMLElement, link: MatchLink, opts: Spectato
   else app.append(cams.el);
   let snap: MatchSnapshot | null = null;
   const lastZone: LandEvent['zone'][] = ['head-left', 'head-left'];
-  const tmp = new THREE.Vector3();
+  const tmp = new THREE.Vector3(), aside = new THREE.Vector3(), turn = new THREE.Quaternion();
 
   const load = async (slot: Slot, id: FighterId) => {
     if (ids[slot] === id) return;
@@ -125,7 +125,10 @@ export function startSpectator(app: HTMLElement, link: MatchLink, opts: Spectato
       case 'throw': {
         const d = fighters[other(ev.slot)];
         const side = ev.punch.hand === 'right' ? 'left' : 'right';
-        fighters[ev.slot]?.punch(ev.punch, ev.ms, d ? d.zonePosition(`${ev.punch.target}-${side}`, tmp) : undefined);
+        const at = d?.zonePosition(`${ev.punch.target}-${side}`, tmp);
+        // Thrown at where the head was: it goes past there. The defender's own left is their +x.
+        if (at && d && ev.punch.off) at.add(aside.set(ev.punch.off.x * HEAD_GAIN.x, 0, 0).applyQuaternion(d.object.getWorldQuaternion(turn))).setY(at.y - ev.punch.off.y * HEAD_GAIN.y);
+        fighters[ev.slot]?.punch(ev.punch, ev.ms, at);
         break;
       }
       case 'land': {

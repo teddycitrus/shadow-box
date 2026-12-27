@@ -149,6 +149,15 @@ test('two clients play a match to a KO over the websocket', async () => {
 
   defend(b, 'none');
   await sleep(RULES.guardGraceMs + 100);
+
+  // Thrown at where the head was a moment ago: it misses, and the other side is told how far off it went.
+  const sinceB = mark(b);
+  since = mark(a);
+  a.send({ t: 'punch', punch: { type: 'jab', hand: 'left', target: 'head', off: { x: -0.7, y: 0 } }, at: performance.now() + offset });
+  const seen = await event(b, (e) => e.e === 'throw', 2_000, sinceB);
+  expect(seen.ev).toMatchObject({ slot: 0, punch: { off: { x: -0.7, y: 0 } } });
+  land = await event(a, (e) => e.e === 'land', 2_000, since);
+  expect(land.ev).toMatchObject({ outcome: 'dodge', miss: 'slip', damage: 0 });
   since = mark(a);
   await knockDownB(1);
   expect(latest(a, 1).status).toBe('down');
