@@ -29,6 +29,17 @@ export const STRIKE = {
   refractoryMs: 170 as number,
   /** Longer than this without a frame and the stroke starts over. */
   maxGapMs: 260 as number,
+  /**
+   * The strike network's say (see strike-net.ts). At netSure it calls a strike by itself, once
+   * until it has dropped below netRearm. Below netNone it sees no arm moving at all, and a stroke
+   * found from the joints alone is a tracking glitch.
+   */
+  netSure: 0.65 as number,
+  netRearm: 0.35 as number,
+  netNone: 0.05 as number,
+  /** With the network at least this much in favour, a stroke needs only softShare of the travel and speed. */
+  netLikely: 0.3 as number,
+  softShare: 0.7 as number,
   neckFollowMs: 90 as number,
   swFollowMs: 1500 as number,
 };
@@ -51,6 +62,9 @@ interface HandTrack {
   top: number;
   spent: boolean;
   lastFire: number;
+  /** Highest reading of the last few frames, and whether the network may call the next strike. */
+  net: number[];
+  armed: boolean;
 }
 
 export interface Strike {
@@ -65,13 +79,14 @@ export interface Strike {
   speed: number;
 }
 
-const newHand = (): HandTrack => ({ buf: [], home: null, from: null, top: 0, spent: false, lastFire: -Infinity });
+const newHand = (): HandTrack => ({ buf: [], home: null, from: null, top: 0, spent: false, lastFire: -Infinity, net: [], armed: true });
 
 /**
- * Finds the moment a hand is thrown. Every hand motion is cut into strokes at the points where the
+ * Finds the moment a hand is thrown, from the joints and, when there is a picture, from what the
+ * strike network sees in it; either is enough. From the joints: every hand motion is cut into strokes at the points where the
  * hand rests or turns; a stroke that goes out far enough and fast enough is a strike, at once,
  * while the arm is still extending. Strokes that bring the hand home, drop it, or move both hands
- * together are not. Nothing here depends on taught examples, so nothing can veto a real punch.
+ * together are not.
  */
 export class StrikeDetector {
   private hands: Record<Hand, HandTrack> = { left: newHand(), right: newHand() };
@@ -110,10 +125,31 @@ export class StrikeDetector {
     this.step('right', f);
     const out: Strike[] = [];
     for (const hand of ['left', 'right'] as const) {
-      const s = this.judge(hand);
-      if (s) out.push(s);
+      const h = this.hands[hand];
+      const p = f.net?.[hand].p;
+      if (p !== undefined) {
+        h.net.push(p);
+        if (h.net.length > 3) h.net.shift();
+        if (p < c.netRearm) h.armed = true;
+      }
+      const sure = p !== undefined && h.armed && p >= c.netSure;
+      const s = this.judge(hand) ?? (sure ? this.called(hand) : null);
+      if (!s || s.t - h.lastFire < c.refractoryMs) continue;
+      if (p !== undefined && Math.max(...h.net) < c.netNone) continue;
+      h.spent = true;
+      h.armed = false;
+      h.lastFire = s.t;
+      out.push(s);
     }
     return out;
+  }
+
+  /** A strike only the picture shows: the hand may hardly have moved on screen. */
+  private called(hand: Hand): Strike {
+    const h = this.hands[hand];
+    const s = h.buf.at(-1)!;
+    const from = h.from && h.from !== s && s.t - h.from.t < 400 ? h.from : h.buf.find((q) => s.t - q.t <= 130) ?? s;
+    return { hand, t: s.t, startT: from.t, dx: s.x - from.x, dy: s.y - from.y, speed: Math.max(h.top, 8) };
   }
 
   private step(hand: Hand, f: BodyFrame): void {
@@ -165,8 +201,8 @@ export class StrikeDetector {
     if (!from || from === s || h.spent || !h.home) return null;
     const dx = s.x - from.x, dy = s.y - from.y;
     const d = Math.hypot(dx, dy);
-    if (d < c.minTravel || h.top < c.minSpeed) return null;
-    if (s.t - h.lastFire < c.refractoryMs) return null;
+    const k = Math.max(0, ...h.net) >= c.netLikely ? c.softShare : 1;
+    if (d < c.minTravel * k || h.top < c.minSpeed * k) return null;
     const hx = h.home.x - from.x, hy = h.home.y - from.y;
     const away = Math.hypot(hx, hy);
     if (away > c.returnFrom && (dx * hx + dy * hy) / (d * away) > c.returnCos && (dx * hx + dy * hy) / away < away + c.returnPast) return null;
@@ -184,8 +220,6 @@ export class StrikeDetector {
       const e = Math.hypot(ex, ey);
       if (e > c.pairRatio * d && (dx * ex + dy * ey) / (d * e) > c.pairCos) return null;
     }
-    h.spent = true;
-    h.lastFire = s.t;
     return { hand, t: s.t, startT: from.t, dx, dy, speed: h.top };
   }
 }

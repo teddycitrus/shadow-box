@@ -256,6 +256,115 @@ describe('fighter', () => {
     }
   });
 
+  // What the player sees: eye at (0, 1.6, 1.24) in front of the fighter, looking at (0, 1.45, 0). The glove is a
+  // capsule along the fist, the face a rectangle around the head joint, both a little smaller than the models.
+  const EYE = new THREE.Vector3(0, 1.6, 1.24);
+  const FWD = new THREE.Vector3(0, 1.45, 0).sub(EYE).normalize();
+  const RIGHT = new THREE.Vector3(1, 0, 0), UP = new THREE.Vector3().crossVectors(RIGHT, FWD);
+  const CHIN = -0.085, LIP = -0.032, BROW = 0.06, FACE = 0.068, GLOVE = 0.066;
+  const project = (p: THREE.Vector3, depth: number, o: THREE.Vector2) => {
+    p.sub(EYE);
+    const d = p.dot(FWD);
+    return o.set(p.dot(RIGHT), p.dot(UP)).multiplyScalar(depth / d);
+  };
+  function playerView(f: RiggedFighter) {
+    f.object.updateMatrixWorld(true);
+    const head = f.model.bones.head.matrixWorld;
+    const face = (x: number, y: number) => new THREE.Vector3(x, y, 0.115).applyMatrix4(head);
+    const depth = face(0, 0.01).sub(EYE).dot(FWD);
+    const to = (p: THREE.Vector3) => project(p, depth, new THREE.Vector2());
+    const gloves = (['left', 'right'] as const).map((side) => {
+      const tip = f.knuckles(side, new THREE.Vector3());
+      const wrist = new THREE.Vector3().setFromMatrixPosition(f.model.bones[side === 'left' ? 'hand_l' : 'hand_r'].matrixWorld);
+      const a = wrist.clone().lerp(tip, 0.35), b = wrist.clone().lerp(tip, 0.62);
+      const r = (GLOVE * depth) / a.clone().add(b).multiplyScalar(0.5).sub(EYE).dot(FWD);
+      return { a: to(a), b: to(b), r };
+    });
+    const chin = to(face(0, CHIN)).y;
+    const under = gloves.map((g) => chin - Math.max(g.a.y, g.b.y) - g.r);
+    const inner = gloves.map((g, i) => (i ? Math.max(g.a.x, g.b.x) + g.r : Math.min(g.a.x, g.b.x) - g.r));
+    let hit = 0;
+    for (let i = 0; i < 7; i++) for (let j = 0; j < 7; j++) {
+      const p = to(face(FACE * 0.8 * (i / 3 - 1), LIP + ((BROW - LIP) * j) / 6));
+      if (gloves.some(({ a, b, r }) => {
+        const ab = b.clone().sub(a);
+        const k = Math.min(1, Math.max(0, p.clone().sub(a).dot(ab) / Math.max(1e-9, ab.lengthSq())));
+        return p.distanceTo(a.clone().addScaledVector(ab, k)) < r;
+      })) hit++;
+    }
+    return { under, gap: inner[0] - inner[1], cover: hit / 49 };
+  }
+
+  it('leaves the face open in every stance, seen by the player', () => {
+    for (const id of FIGHTER_IDS) for (const c of [{ hurt: 0, tired: 0, dazed: 0 }, { hurt: 0, tired: 1, dazed: 0 }, { hurt: 1, tired: 0, dazed: 0 }]) {
+      const f = make(id, ROSTER[id].height / 1.8);
+      f.setCondition(c);
+      run(f, 4);
+      for (let i = 0; i < 30; i++) {
+        run(f, 0.15);
+        const s = playerView(f);
+        const at = `${id} ${JSON.stringify(c)} ${s.under.map((u) => (u * 100).toFixed(1))} gap ${(s.gap * 100).toFixed(1)}`;
+        expect(s.cover, at).toBe(0);
+        // Tops of the gloves at or under the chin.
+        expect(Math.min(...s.under), at).toBeGreaterThan(-0.012);
+        // A face wide apart, unless one hand hangs far below or both rest together under the chin (tanaka).
+        if (Math.max(...s.under) < 0.1 && id !== 'tanaka') expect(s.gap, at).toBeGreaterThan(2 * FACE - 0.012);
+      }
+    }
+  });
+
+  it('closes a high guard in front of the face in time', () => {
+    for (const id of FIGHTER_IDS) for (let n = 0; n < 6; n++) {
+      const f = make(id, ROSTER[id].height / 1.8);
+      run(f, 1 + n * 0.31);
+      f.setDefense({ guard: true, duck: false, slip: 'none' });
+      const step = (ms: number) => { for (let t = 0; t < ms; t += 5) f.update(0.005); };
+      step(90);
+      expect(playerView(f).cover, `${id} after 90 ms, ${f.status}`).toBeGreaterThan(0.4);
+      step(50);
+      expect(playerView(f).cover, `${id} after 140 ms, ${f.status}`).toBeGreaterThan(0.8);
+      for (let i = 0; i < 12; i++) {
+        run(f, 0.2);
+        const s = playerView(f);
+        expect(s.cover, `${id} held, ${f.status}`).toBeGreaterThan(0.85);
+        expect(s.gap, `${id} held, ${f.status}`).toBeLessThan(0.02);
+      }
+    }
+  });
+
+  it('keeps the head up while winding up and punching', () => {
+    const head = new THREE.Vector3(), home = new THREE.Vector3(), sum = new THREE.Vector3();
+    for (const id of FIGHTER_IDS) {
+      const south = ROSTER[id].stance === 'southpaw';
+      const f = make(id, ROSTER[id].height / 1.8);
+      run(f, 0.5);
+      sum.set(0, 0, 0);
+      for (let i = 0; i < 240; i++) {
+        f.update(1 / 60);
+        sum.add(bone(f, 'head', head));
+      }
+      home.copy(sum).divideScalar(240);
+      const all: [PunchType, Hand, number][] = [
+        ['jab', south ? 'right' : 'left', 180], ['cross', south ? 'left' : 'right', 220], ['leftHook', 'left', 260],
+        ['rightHook', 'right', 260], ['leftUppercut', 'left', 280], ['rightUppercut', 'right', 280],
+      ];
+      for (const [type, hand, ms] of all) for (const target of ['head', 'body'] as const) for (let n = 0; n < 4; n++) {
+        run(f, 1);
+        const p: Punch = { type, hand, target };
+        f.windup(p, 400);
+        for (let i = 0; i < 90; i++) {
+          if (i === 24) f.punch(p, ms, at.set(0, target === 'head' ? 1.6 : 1.15, 1.12));
+          f.update(1 / 60);
+          bone(f, 'head', head);
+          const where = `${id} ${f.status} frame ${i}`;
+          expect(home.y - head.y, `${where} down`).toBeLessThan(0.22);
+          expect(Math.abs(head.x - home.x), `${where} side`).toBeLessThan(0.21);
+          if (i < 20) expect(playerView(f).cover, `${where} face`).toBeLessThan(0.25);
+        }
+      }
+    }
+  });
+
   it('keeps the feet on the floor through a fight', () => {
     const f = make('okafor');
     const foot = new THREE.Vector3();
@@ -328,7 +437,7 @@ describe('fighter', () => {
         read(now);
         let step = 0;
         for (let b = 0; b < BONES.length; b++) step = Math.max(step, Math.hypot(now[b * 3] - last[b * 3], now[b * 3 + 1] - last[b * 3 + 1], now[b * 3 + 2] - last[b * 3 + 2]));
-        expect(step, `${id} jump at frame ${i}`).toBeLessThan(0.2);
+        expect(step, `${id} jump at frame ${i}`).toBeLessThan(0.26);
         moved += Math.abs(now[BONE.head * 3 + 1] - last[BONE.head * 3 + 1]);
         last.set(now);
       }

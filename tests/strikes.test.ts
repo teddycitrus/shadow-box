@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest';
+import type { BodyFrame } from '../client/src/tracking/keypoints.ts';
+import { StrikeDetector } from '../client/src/tracking/strike.ts';
+import { recorded, type Clip } from '../scripts/strike-data.ts';
+import { replay, score } from '../scripts/eval-strikes.ts';
+import { frame, SW, type Pose, type Throw } from './synthetic.ts';
+
+/** Runs poses at a frame rate and returns the strikes, in ms from the start. */
+function run(ms: number, pose: (t: number) => Pose, fps = 30, net?: (t: number) => number) {
+  const d = new StrikeDetector(SW);
+  const out: { hand: string; t: number }[] = [];
+  for (let t = 0; t < ms; t += 1000 / fps) {
+    const f: BodyFrame = frame(t, pose(t), 0.015);
+    const none = { straight: 1, hook: 0, uppercut: 0 };
+    if (net) f.net = { left: { p: net(t), ...none }, right: { p: 0.01, ...none } };
+    out.push(...d.update(f).map((s) => ({ hand: s.hand, t })));
+  }
+  return out;
+}
+const one = (hand: 'left' | 'right', kind: Throw['kind'], ms: number, at = 500): Throw => ({ hand, kind, ms, at });
+
+describe('strikes from the joints', () => {
+  it('catches every punch at any human speed and camera rate, before full extension or right at it', () => {
+    for (const fps of [20, 25, 30, 60]) for (const kind of ['straight', 'hook', 'uppercut'] as const) for (const hand of ['left', 'right'] as const) for (const ms of [80, 110, 150, 190]) {
+      const s = run(1600, () => ({ throws: [one(hand, kind, ms)] }), fps);
+      expect(s.map((x) => x.hand), `${kind} ${hand} ${ms} ms at ${fps} fps`).toEqual([hand]);
+      expect(s[0].t - 500, `${kind} ${hand} ${ms} ms at ${fps} fps`).toBeLessThanOrEqual(ms + 1000 / fps + 1);
+    }
+  });
+
+  it('catches fast combinations with no pause between the hands', () => {
+    const throws = [one('left', 'straight', 100, 400), one('right', 'straight', 100, 560), one('left', 'hook', 120, 760), one('right', 'uppercut', 130, 960)];
+    expect(run(1800, () => ({ throws })).map((s) => s.hand)).toEqual(['left', 'right', 'left', 'right']);
+  });
+
+  it('catches a double jab', () => {
+    const throws = [one('left', 'straight', 90, 400), one('left', 'straight', 90, 680)];
+    expect(run(1400, () => ({ throws }))).toHaveLength(2);
+  });
+
+  it('is not fooled by standing, raising or dropping the guard, ducking or slipping', () => {
+    const ramp = (t: number, a: number, b: number) => Math.max(0, Math.min(1, (t - a) / (b - a)));
+    expect(run(4000, () => ({}))).toEqual([]);
+    expect(run(2000, (t) => ({ y: 0.7 * ramp(t, 500, 650) }))).toEqual([]);
+    expect(run(2000, (t) => ({ x: 0.8 * ramp(t, 500, 650) - 0.8 * ramp(t, 1000, 1150) }))).toEqual([]);
+  });
+});
+
+describe('strikes from the picture', () => {
+  it('counts a punch straight at the lens that hardly moves on screen, once', () => {
+    expect(run(1500, () => ({}), 30, (t) => (t > 600 && t < 760 ? 0.9 : 0.02))).toHaveLength(1);
+  });
+  it('lets a soft push through when the picture agrees', () => {
+    const throws = [one('left', 'straight', 260)];
+    expect(run(1400, () => ({ throws }), 20)).toHaveLength(0);
+    expect(run(1400, () => ({ throws }), 20, (t) => (t > 500 && t < 780 ? 0.45 : 0.02))).toHaveLength(1);
+  });
+
+  it('and joints jumping while nothing moves in the picture do not count', () => {
+    const throws = [one('left', 'straight', 90)];
+    expect(run(1200, () => ({ throws }), 30, () => 0.01)).toEqual([]);
+    expect(run(1200, () => ({ throws }), 30, (t) => (t > 480 && t < 640 ? 0.2 : 0.01))).toHaveLength(1);
+  });
+});
+
+describe('recorded player', () => {
+  const clips = recorded();
+  const total = (cs: Clip[]) => cs.map((c) => score(c, replay(c))).reduce((a, r) => ({ n: a.n + r.n, hit: a.hit + r.hit, extra: a.extra + r.extra.length }), { n: 0, hit: 0, extra: 0 });
+  it('finds at least 85% of the drill punches in the joints alone', () => {
+    const r = total(clips.filter((c) => c.group === 'fixture'));
+    expect(r.n).toBe(39);
+    expect(r.hit / r.n).toBeGreaterThan(0.85);
+  });
+  // The play sessions are not in the repository; this runs where they exist.
+  it.skipIf(!clips.some((c) => c.group === 'play'))('finds at least 95% of the punches in real play sessions', () => {
+    const r = total(clips.filter((c) => c.group === 'play'));
+    expect(r.hit / r.n).toBeGreaterThan(0.95);
+    expect(r.extra).toBeLessThanOrEqual(4);
+  });
+});
