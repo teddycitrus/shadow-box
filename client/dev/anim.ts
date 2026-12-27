@@ -106,7 +106,8 @@ function run(f: RiggedFighter, step: string): void {
       f.react({ outcome: what, zone: a as Zone, punch: { type: b as PunchType, hand: 'right', target: a.startsWith('head') ? 'head' : 'body' }, strength: Number(c ?? 3) / 10, stagger: d === 'stagger' });
       break;
     case 'guard': f.setDefense({ guard: true, duck: false, slip: 'none' }); break;
-    case 'low': f.setDefense({ guard: true, low: true, duck: false, slip: 'none' }); break;
+    case 'low': f.setDefense({ guard: false, low: true, duck: false, slip: 'none' }); break;
+    case 'full': f.setDefense({ guard: true, low: true, duck: false, slip: 'none' }); break;
     case 'duck': f.setDefense({ guard: false, duck: true, slip: 'none' }); break;
     case 'slip': f.setDefense({ guard: false, duck: false, slip: a as 'left' | 'right' }); break;
     case 'open': f.setDefense({ guard: false, duck: false, slip: 'none' }); break;
@@ -317,7 +318,7 @@ async function live(): Promise<void> {
     run(f, `windup.${p}.${hand(p, h)}.head.500`);
     setTimeout(() => run(f, `punch.${p}.${hand(p, h)}.head`), 500);
   }]));
-  const defense = group('Held defense', ['guard', 'low', 'duck', 'slip.left', 'slip.right'].map((s) => [s, () => {
+  const defense = group('Held defense', ['guard', 'low', 'full', 'duck', 'slip.left', 'slip.right'].map((s) => [s, () => {
     held = held === s ? '' : s;
     run(f, held || 'open');
     for (const b of defense.children) b.classList.toggle('on', b.textContent === held);

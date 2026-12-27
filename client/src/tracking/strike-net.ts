@@ -25,7 +25,7 @@ interface Moment {
   p: Record<Joint, Pt>;
 }
 
-type Weights = Record<string, { shape: number[]; data: Float32Array }>;
+export type Weights = Record<string, { shape: number[]; data: Float32Array }>;
 
 /** Weights file: a JSON header (name, shape, offset per tensor) after its length, then half floats. */
 export function readWeights(buf: ArrayBuffer): Weights {
@@ -42,6 +42,23 @@ export function readWeights(buf: ArrayBuffer): Weights {
     out[name] = { shape, data };
   }
   return out;
+}
+
+/** Brightness says nothing, change does: remove the mean, divide by the spread. */
+export function normalize(im: Float32Array): void {
+  let mean = 0;
+  for (let i = 0; i < im.length; i++) mean += im[i];
+  mean /= im.length;
+  let v = 0;
+  for (let i = 0; i < im.length; i++) v += (im[i] - mean) ** 2;
+  const k = 1 / (Math.sqrt(v / (im.length - 1)) + 0.05);
+  for (let i = 0; i < im.length; i++) im[i] = (im[i] - mean) * k;
+}
+
+/** Four raw outputs as a probability and three shares. */
+function reading(y: ArrayLike<number>, o: number): Reading {
+  const e = [Math.exp(y[o + 1]), Math.exp(y[o + 2]), Math.exp(y[o + 3])], sum = e[0] + e[1] + e[2];
+  return { p: 1 / (1 + Math.exp(-y[o])), straight: e[0] / sum, hook: e[1] / sum, uppercut: e[2] / sum };
 }
 
 /** Strided convolution with ReLU. Input and output are channel-first. */
@@ -89,23 +106,59 @@ function dense(x: Float32Array, w: Weights, name: string, relu: boolean): Float3
  * grows; joints alone miss that. The right hand is seen through a mirror, so one network serves both.
  */
 export class StrikeNet {
-  private w: Weights;
+  readonly weights: Weights;
+  /** Runs both hands on faster kernels when set (see strike-litert.ts); plain JavaScript otherwise. */
+  fast: ((im: Float32Array, joints: Float32Array) => Promise<Float32Array>) | null = null;
   private past: Moment[] = [];
   private neck: { x: number; y: number } | null = null;
   private sw = 0;
   private lastT = -Infinity;
   private im = new Float32Array(STEPS.length * N * N);
+  private both = new Float32Array(2 * STEPS.length * N * N);
   private a = new Float32Array(12 * 24 * 24);
   private b = new Float32Array(24 * 12 * 12);
   private c = new Float32Array(32 * 6 * 6);
   private d = new Float32Array(32 * 3 * 3);
 
   constructor(weights: ArrayBuffer) {
-    this.w = readWeights(weights);
+    this.weights = readWeights(weights);
   }
 
   /** Adds a frame and reads both hands. `luma` is a small copy of the whole frame (see shrink). */
-  update(t: number, p: Record<Joint, Pt>, luma: Luma): Record<Hand, Reading> {
+  async update(t: number, p: Record<Joint, Pt>, luma: Luma): Promise<Record<Hand, Reading>> {
+    this.follow(t, p);
+    this.past.push({ t, luma, p });
+    while (this.past.length > 2 && t - this.past[1].t > STEPS[STEPS.length - 1]) this.past.shift();
+    const seen = STEPS.map((ms) => {
+      let m = this.past[0];
+      for (const q of this.past) if (q.t <= t - ms + 0.1) m = q;
+      return m;
+    });
+    const joints = [this.joints(seen, false), this.joints(seen, true)];
+    if (!this.fast) {
+      const read = (i: number) => {
+        this.crop(seen, i === 1);
+        normalize(this.im);
+        return this.forward(this.im, joints[i]);
+      };
+      return { left: read(0), right: read(1) };
+    }
+    const n = STEPS.length, area = N * N;
+    for (const i of [0, 1]) {
+      this.crop(seen, i === 1);
+      normalize(this.im);
+      // One picture after another here, side by side there.
+      for (let c = 0; c < n; c++) for (let k = 0; k < area; k++) this.both[(i * area + k) * n + c] = this.im[c * area + k];
+    }
+    const both = new Float32Array(joints[0].length * 2);
+    both.set(joints[0]);
+    both.set(joints[1], joints[0].length);
+    const y = await this.fast(this.both, both);
+    return { left: reading(y, 0), right: reading(y, 4) };
+  }
+
+  /** Follows the neck and the size of the player, lightly smoothed, for a steady crop. */
+  private follow(t: number, p: Record<Joint, Pt>): void {
     const mx = (p.lShoulder.x + p.rShoulder.x) / 2, my = (p.lShoulder.y + p.rShoulder.y) / 2;
     const size = Math.max(pdist(p.lShoulder, p.rShoulder), Math.hypot(p.nose.x - mx, p.nose.y - my) * 1.15);
     const dt = t - this.lastT;
@@ -114,49 +167,32 @@ export class StrikeNet {
       this.neck = { x: mx, y: my };
       this.sw = size;
       this.past = [];
-    } else {
-      this.sw += (Math.max(this.sw * 0.6, Math.min(this.sw * 1.5, size)) - this.sw) * (1 - Math.exp(-dt / 1200));
-      const k = 1 - Math.exp(-dt / 90);
-      this.neck.x += (mx - this.neck.x) * k;
-      this.neck.y += (my - this.neck.y) * k;
+      return;
     }
-    this.past.push({ t, luma, p });
-    while (this.past.length > 2 && t - this.past[1].t > STEPS[STEPS.length - 1]) this.past.shift();
-    const seen = STEPS.map((ms) => {
-      let m = this.past[0];
-      for (const q of this.past) if (q.t <= t - ms + 0.1) m = q;
-      return m;
-    });
-    return { left: this.read(seen, false), right: this.read(seen, true) };
+    this.sw += (Math.max(this.sw * 0.6, Math.min(this.sw * 1.5, size)) - this.sw) * (1 - Math.exp(-dt / 1200));
+    const k = 1 - Math.exp(-dt / 90);
+    this.neck.x += (mx - this.neck.x) * k;
+    this.neck.y += (my - this.neck.y) * k;
   }
 
-  private read(seen: Moment[], mirror: boolean): Reading {
-    this.crop(seen, mirror);
-    const joints = new Float32Array(STEPS.length * ORDER.length * 3);
+  private joints(seen: Moment[], mirror: boolean): Float32Array {
+    const out = new Float32Array(STEPS.length * ORDER.length * 3);
     let o = 0;
     for (const m of seen) {
       for (const j of mirror ? SWAPPED : ORDER) {
         const q = m.p[j];
         const x = (q.x - this.neck!.x) / this.sw, y = (q.y - this.neck!.y) / this.sw;
-        joints[o++] = Math.max(-6, Math.min(6, mirror ? -x : x));
-        joints[o++] = Math.max(-6, Math.min(6, y));
-        joints[o++] = q.c;
+        out[o++] = Math.max(-6, Math.min(6, mirror ? -x : x));
+        out[o++] = Math.max(-6, Math.min(6, y));
+        out[o++] = q.c;
       }
     }
-    return this.forward(this.im, joints);
+    return out;
   }
 
-  /** The network itself; `im` is five crops, `joints` five sets of nine points. */
+  /** The network itself; `im` is five normalized crops, `joints` five sets of nine points. */
   forward(im: Float32Array, joints: Float32Array): Reading {
-    const { w } = this;
-    // Brightness says nothing, change does: remove the mean, divide by the spread.
-    let mean = 0;
-    for (let i = 0; i < im.length; i++) mean += im[i];
-    mean /= im.length;
-    let v = 0;
-    for (let i = 0; i < im.length; i++) v += (im[i] - mean) ** 2;
-    const k = 1 / (Math.sqrt(v / (im.length - 1)) + 0.05);
-    for (let i = 0; i < im.length; i++) im[i] = (im[i] - mean) * k;
+    const w = this.weights;
     let n = conv(im, STEPS.length, N, w, 'c1', 2, 2, this.a);
     n = conv(this.a, 12, n, w, 'c2', 2, 1, this.b);
     n = conv(this.b, 24, n, w, 'c3', 2, 1, this.c);
@@ -166,9 +202,7 @@ export class StrikeNet {
     const both = new Float32Array(f.length + g.length);
     both.set(f);
     both.set(g, f.length);
-    const y = dense(dense(both, w, 'm', true), w, 'o', false);
-    const e = [Math.exp(y[1]), Math.exp(y[2]), Math.exp(y[3])], sum = e[0] + e[1] + e[2];
-    return { p: 1 / (1 + Math.exp(-y[0])), straight: e[0] / sum, hook: e[1] / sum, uppercut: e[2] / sum };
+    return reading(dense(dense(both, w, 'm', true), w, 'o', false), 0);
   }
 
   private crop(seen: Moment[], mirror: boolean): void {

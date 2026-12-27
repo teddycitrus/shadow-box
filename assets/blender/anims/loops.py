@@ -17,7 +17,7 @@ def make(rig, take):
 
     # ortega: chest over the front knee, rocking from hip to hip, shoulders never still
     q, c = loop('idle_ortega', 3.2, pose(NEUTRAL, pel=(0.05, 0.845, -0.02), pelR=(-34, 11, 0), chest=(-25, 23, -2), head=(-3, 17, 0), clav_l=(12, 9), clav_r=(8, 9),
-        hand_l=('h', (0.186, -0.232, 0.195), 12, 8, 0), hand_r=('h', (-0.180, -0.238, 0.150), 14, 0, 0)))
+        hand_l=('h', (0.180, -0.228, 0.150), 0, 8, 0), hand_r=('h', (-0.174, -0.233, 0.115), 2, 0, 0)))
     a, b = c(3), c(6)
     q.f('pel', lambda t: (0.036 * sin(a * t), -0.012 + 0.014 * cos(b * t), 0.012 * sin(a * t + 0.6)))
     q.f('chest', lambda t: (6 * sin(a * t + 0.35), 1.6 * cos(b * t), -4.5 * sin(a * t + 0.2)))
@@ -52,7 +52,7 @@ def make(rig, take):
 
     # tanaka: square, gloves glued to the cheekbones, on his toes, never lands flat
     q, c = loop('idle_tanaka', 2.4, pose(NEUTRAL, pel=(0.06, 0.865, -0.01), pelR=(-22, 10, 0), chest=(-14, 18, 0), head=(-1, 20, 0), clav_l=(14, 12), clav_r=(14, 12),
-        hand_l=('h', (0.074, -0.262, 0.170), -24, -6, 0), hand_r=('h', (-0.074, -0.266, 0.160), -24, -6, 0),
+        hand_l=('h', (0.072, -0.222, 0.150), -26, -6, 0), hand_r=('h', (-0.072, -0.226, 0.142), -26, -6, 0),
         foot_l=(0.165, 0, 0.255, -12, 13, 0), foot_r=(-0.13, 0, -0.185, -36, 20, 0)), breath=(0.8, 0.7), life=0.4)
     a, b = c(6), c(3)      # six hops
     hop = lambda t, p=0.0: np.abs(sin(a * t / 2 + p)) ** 1.3
@@ -89,7 +89,7 @@ def make(rig, take):
 
     # byrne (mirrored in the game): hips and hands on different clocks, lead hand draws circles
     q, c = loop('idle_byrne', 3.8, pose(NEUTRAL, pel=(0.05, 0.875, -0.06), pelR=(-52, 6, 4), chest=(-46, 13, 9), head=(-9, 13, 9), clav_l=(10, 6), clav_r=(2, 2),
-        hand_l=('c', (0.495, -0.115, 0.215), 14, 24, 0), hand_r=('c', (-0.115, -0.085, 0.200), 4, -4, 0), foot_l=(0.165, 0, 0.255, -28, 0, 0), foot_r=(-0.13, 0, -0.185, -56, 12, 0)), life=0.8)
+        hand_l=('c', (0.510, -0.115, 0.205), 14, 24, 0), hand_r=('c', (-0.160, -0.100, 0.185), 8, -4, 0), foot_l=(0.165, 0, 0.255, -28, 0, 0), foot_r=(-0.13, 0, -0.185, -56, 12, 0)), life=0.8)
     a, b = c(3), c(5)
     q.f('pel', lambda t: (0.034 * sin(a * t), 0.012 * sin(c(2) * t + 1), 0.024 * sin(c(2) * t)))
     q.f('chest', lambda t: (5 * sin(c(2) * t + 1), 2.6 * sin(a * t + 0.4), -5 * sin(a * t + 0.5)))

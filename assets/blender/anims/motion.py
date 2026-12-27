@@ -461,12 +461,13 @@ class Seq:
     def build(self, rig):
         targets = {(s, k[0]): np.asarray(k[2], float) for s in 'lr' for k in self.hands[s] if str(k[1]).startswith('f')}
         self.fists = {key: np.array([0, 0, -0.15]) for key in targets}
+        home = stance_head(rig) if self.head_room else None
         for it in range(18 if targets else 1):
             c = self.controls(rig)
             P, R = rig.solve(c)
             err = 0
             if self.head_room and it < 14:
-                d = P[:, B['head']] - stance_head(rig)
+                d = P[:, B['head']] - home
                 down, side = self.head_room
                 over = np.stack([d[:, 0] - np.clip(d[:, 0], -side, side), np.maximum(-d[:, 1] - down, 0)], 1)
                 self.fix = (0 if self.fix is None else self.fix) + np.maximum(np.abs(smooth(over, 2.5)), np.abs(over) * 0.7) * np.sign(over) * 0.8

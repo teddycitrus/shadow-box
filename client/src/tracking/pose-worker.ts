@@ -8,6 +8,7 @@
 import { loadAndCompile, loadLiteRt, Tensor, type CompiledModel } from '@litertjs/core';
 import { cropRgb, cropYuv, fullCrop, nextCrop, toPoints, type Crop, type YuvLayout } from './crop.ts';
 import { JOINTS, type Joint, type Pt, type Reading } from './keypoints.ts';
+import { compileStrikeNet } from './strike-litert.ts';
 import { shrink, StrikeNet, type Luma } from './strike-net.ts';
 
 export type ToWorker =
@@ -165,7 +166,7 @@ async function detect(img: VideoFrame | ImageBitmap, t: number): Promise<void> {
     pts = new Float32Array(JOINTS.length * 3 + (net && luma ? 8 : 0));
     JOINTS.forEach((j, i) => pts!.set([p[j].x, p[j].y, p[j].c], i * 3));
     if (net && luma) {
-      const r = net.update(t, p, luma);
+      const r = await net.update(t, p, luma);
       const pack = (x: Reading) => [x.p, x.straight, x.hook, x.uppercut];
       pts.set([...pack(r.left), ...pack(r.right)], JOINTS.length * 3);
     }
@@ -215,7 +216,10 @@ async function init(base: string, threads: number): Promise<number> {
   await loadLiteRt(`${base}litert/`, { threads: n > 1 });
   model = await loadAndCompile(`${base}models/movenet_lightning_int8.tflite`, { accelerator: 'wasm', cpuOptions: { numThreads: n } });
   const weights = await fetch(`${base}models/strike.bin`);
-  if (weights.ok) net = new StrikeNet(await weights.arrayBuffer());
+  if (weights.ok) {
+    net = new StrikeNet(await weights.arrayBuffer());
+    net.fast = await compileStrikeNet(net.weights);
+  }
   // The first runs allocate and warm the caches; do them before the player is watching.
   for (let i = 0; i < 3; i++) await infer();
   return n;

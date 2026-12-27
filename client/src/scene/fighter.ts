@@ -15,6 +15,10 @@ const SHOULDER = 0.38;
 /** From the wrist to the front of the glove, in the hand bone's space on the skeleton the clips were made on. */
 const KNUCKLE = 0.15;
 const KNUCKLE_L = new Float32Array([0.111, 0.989, -0.097]);
+/** The opponent's eye in the fighter's own space, as the first-person view places it. */
+const EYE_Y = 1.6, EYE_Z = 1.24;
+/** Furthest the head leaves the stance during wind-ups and punches, metres. Beyond that it would read as a dodge. */
+const HEAD_DOWN = 0.18, HEAD_SIDE = 0.15;
 /** Middle of the feet in the common stance. */
 const STANCE_X = 0.017, STANCE_Z = 0.035;
 const SIDES = [
@@ -128,6 +132,16 @@ export class RiggedFighter implements Fighter3D {
   private P = new Float32Array(NB * 3);
   private base = new Float32Array(NB * 4);
   private baseP = new Float32Array(NB * 3);
+  /** Upper body on the clips' own skeleton, to keep the gloves where the clip has them from the face. */
+  private upW = new Float32Array(NB * 4);
+  private upP = new Float32Array(NB * 3);
+  private held = new Float32Array(2);
+  /** Head in his own idle, and how that differs from the stance the punches start from. */
+  private idleHead = new Float32Array(3);
+  private tall = new Float32Array(2);
+  private tallK = 0;
+  private extra = new Float32Array(2);
+  private clipHead = new Float32Array(2);
   private q = new Float32Array(16);
   private v = new Float32Array(24);
 
@@ -151,6 +165,10 @@ export class RiggedFighter implements Fighter3D {
   private guardLow = false;
   private guardT = 0;
   private guardW = 0;
+  private guardWas = false;
+  private braceT = 9;
+  /** Crouched behind a high guard: covers head and body. */
+  private tuck = 0;
   private dodge: Clip | null = null;
   private dodgeKey = '';
   private dodgeT = 0;
@@ -218,6 +236,7 @@ export class RiggedFighter implements Fighter3D {
       { clip: null, t: 0, w: 0 },
       { clip: null, t: 0, w: 0 },
     ];
+    this.stanceHead();
     this.setCorner(corner);
     this.watchCamera();
     this.update(0);
@@ -474,7 +493,7 @@ export class RiggedFighter implements Fighter3D {
   }
 
   /** Forward kinematics into world arrays. `pel` gives the pelvis position, `t` the offsets of the other bones. */
-  private fk(rot: Arr, t: Arr, pel: Arr, W: Arr, P: Arr, pelAt = pel === t ? BONE.pelvis * 3 : 0, upto = NB): void {
+  private fk(rot: Arr, t: Arr, pel: Arr, W: Arr, P: Arr, pelAt = pel === t ? BONE.pelvis * 3 : 0, upto: number = NB): void {
     const v = this.v;
     for (let b = 0; b < upto; b++) {
       const p = PARENT[b];
@@ -492,6 +511,23 @@ export class RiggedFighter implements Fighter3D {
       P[b * 3 + 2] = P[p * 3 + 2] + v[2];
       qMul(W, b * 4, W, p * 4, rot, b * 4);
     }
+  }
+
+  /** Where the head is on average while he stands in his guard. */
+  private stanceHead(): void {
+    const { tmp, base, baseP, idleHead, tall } = this;
+    const h = BONE.head * 3;
+    const idle = this.loops[0].clip!;
+    idleHead.fill(0);
+    for (let i = 0; i < 12; i++) {
+      sampleClip(idle, (idle.dur * i) / 12, tmp, this.southpaw);
+      this.fk(tmp.rot, this.lib.restT, tmp.pos, base, baseP, 0, BONE.head + 1);
+      for (let j = 0; j < 3; j++) idleHead[j] += (baseP[h + j] * this.scale) / 12;
+    }
+    sampleClip(this.clip('jab_head_a'), 0, tmp, this.southpaw);
+    this.fk(tmp.rot, this.lib.restT, tmp.pos, base, baseP, 0, BONE.head + 1);
+    tall[0] = idleHead[0] - baseP[h] * this.scale;
+    tall[1] = idleHead[1] - baseP[h + 1] * this.scale;
   }
 
   private clip(name: string): Clip {
@@ -578,21 +614,32 @@ export class RiggedFighter implements Fighter3D {
     tl.t += dt * (0.85 + 0.35 * this.cond.tired);
     hl.t += dt;
 
-    // Guard.
-    const g = this.def.guard && !this.floored();
-    const low = !!this.def.low;
+    // Guard. The rules count it as soon as it is up, so it has to be readable within 90 ms.
+    const g = (this.def.guard || !!this.def.low) && !this.floored();
+    const low = !this.def.guard;
+    if (g && this.act && !this.guardWas) {
+      // Whatever is left of a finished punch, a hit or a taunt gives way to it.
+      const a = this.act;
+      if ((a.kind === 'punch' && a.t > this.travel + 0.05) || (a.kind === 'hit' && a.t > 0.3) || a.kind === 'show') this.stop(0.1);
+    }
     if (g && (!this.guard || this.guardW < 0.02 || low !== this.guardLow)) {
-      if (this.guardW > 0.3) this.rebase(0.14);
+      if (this.guardW > 0.3) this.rebase(0.1);
       this.guard = this.clip(this.picker.pick(low ? 'guard_low' : 'guard_high'));
       this.guardLow = low;
       this.guardT = 0;
     }
+    if (g && !this.guardWas) this.braceT = 0;
+    this.guardWas = g && !this.act;
     this.guardT += dt;
-    this.guardW = clamp(this.guardW + (g ? dt / 0.15 : -dt / 0.22), 0, 1);
+    this.braceT += dt;
+    this.guardW = clamp(this.guardW + (g ? dt / 0.1 : -dt / 0.16), 0, 1);
+    this.tuck = ease(this.tuck, g && this.def.guard && this.def.low ? 1 : 0, 20, dt);
 
     // Ducks and slips: in at once, held as long as he holds, out from the end of the held stretch.
     const key = this.floored() ? '' : this.def.duck ? 'duck' : this.def.slip === 'none' ? '' : (this.def.slip === 'left') !== this.southpaw ? 'slipl' : 'slipr';
     if (key && key !== this.dodgeKey) {
+      const a = this.act;
+      if (a && ((a.kind === 'punch' && a.t > this.travel + 0.05) || a.kind === 'show')) this.act = null;
       this.dodge = this.clip(this.picker.pick(key));
       this.dodgeT = 0;
       this.holdT = 0;
@@ -690,6 +737,8 @@ export class RiggedFighter implements Fighter3D {
     const { rot, pos } = this.pose;
     this.fk(rot, this.lib.restT, pos, base, baseP, 0);
     const s = this.scale;
+    this.clipHead[0] = baseP[BONE.head * 3] * s;
+    this.clipHead[1] = baseP[BONE.head * 3 + 1] * s;
     const up = 1 - this.lying;
     const st = this.style.stance;
     const kw = 1 + (st.width - 1) * up;
@@ -738,7 +787,8 @@ export class RiggedFighter implements Fighter3D {
       for (let i = 0; i < 2; i++) arms = Math.max(arms, turnOf(offset.rot, SIDES[i].up * 4) + 0.6 * turnOf(offset.rot, SIDES[i].lo * 4));
       const way = Math.max(trunk / 7, arms / 15, Math.hypot(offset.pos[0], offset.pos[1], offset.pos[2]) / 2.2);
       const punch = this.act?.kind === 'punch';
-      this.offDur = Math.min(Math.max(-this.offDur, way), punch ? this.travel * 0.7 : 0.32);
+      const cap = punch ? this.travel * 0.7 : this.guardWas ? 0.13 : 0.32;
+      this.offDur = Math.min(Math.max(-this.offDur, way), cap);
       this.armDur = punch ? Math.max(this.offDur, this.travel * 0.8) : this.offDur;
       this.offT = 0;
     }
@@ -822,8 +872,8 @@ export class RiggedFighter implements Fighter3D {
     // A target he cannot mean (behind him, across the ring) is ignored beyond what a body can do.
     const s = this.scale;
     const l = this.lunge;
-    l[0] = clamp(dx * 0.45, -0.14 * s, 0.14 * s);
-    l[1] = clamp(dy * 0.45, -0.24 * s, 0.05 * s);
+    l[0] = clamp(dx * 0.45, -0.06 * s, 0.06 * s);
+    l[1] = clamp(dy * 0.45, -0.06 * s, 0.05 * s);
     l[2] = clamp(dz * 0.92, -0.22 * s, 0.42 * s);
     const rest = far > 0.9 ? 0.9 / far : 1;
     this.armD[0] = dx * rest - l[0];
@@ -923,7 +973,23 @@ export class RiggedFighter implements Fighter3D {
       hip[j] = ease(hip[j], L[j] * lunge, rate, dt);
       stepped[j] = ease(stepped[j], L[j] * stepK, rate, dt);
     }
-    this.bodyFrame(pose, lx * 0.5 + hx + hip[0], -Math.max(0, ly) * 0.85 + hip[1], hz + hip[2]);
+    // Punches are drawn from the common stance: thrown at his own height, and with the head kept near where it stood.
+    const extra = this.extra;
+    const own = act?.kind === 'windup' || act?.kind === 'punch';
+    this.tallK = ease(this.tallK, own ? 1 : 0, 12, dt);
+    let ex = this.tall[0] * 0.7 * this.tallK, ey = this.tall[1] * 0.8 * this.tallK;
+    if (own) {
+      const ox = this.clipHead[0] + ex + hip[0] - this.idleHead[0];
+      const oy = this.clipHead[1] + ey + hip[1] - this.idleHead[1];
+      ex += clamp(ox, -HEAD_SIDE, HEAD_SIDE) - ox;
+      ey += Math.max(oy, -HEAD_DOWN) - oy;
+    }
+    extra[0] = ease(extra[0], ex, 30, dt);
+    extra[1] = ease(extra[1], ey, 30, dt);
+    // Setting a guard: a short brace, shoulders up behind the gloves. Crouched behind it, he folds over his ribs.
+    const brace = this.braceT < 0.26 ? Math.sin((Math.PI * this.braceT) / 0.26) * this.guardW : 0;
+    const tuck = this.tuck * this.guardW * (act ? 0 : 1);
+    this.bodyFrame(pose, lx * 0.5 + hx + hip[0] + extra[0], -Math.max(0, ly) * 0.85 + hip[1] + extra[1] - (0.022 * brace + 0.1 * tuck) * s, hz + hip[2]);
     const pel = BONE.pelvis;
     this.turn(pel, 0, 0, 1, -lx * 0.35);
     const yawB = this.style.stance.blade * RAD * up * (this.southpaw ? 1 : -1);
@@ -955,7 +1021,7 @@ export class RiggedFighter implements Fighter3D {
     // Spine: lean, wobble and what a hit left in the chest.
     const chest = shake.chest.update(dt) * 0.11;
     const roll = -lx * 1.1 / s + Math.sin(t * 1.7) * 0.05 * daze;
-    const pitch = Math.max(0, ly) * 0.25 / s + chest + Math.sin(t * 1.3 + 1) * 0.04 * daze - Math.min(0, ly) * -0.2;
+    const pitch = Math.max(0, ly) * 0.25 / s + chest + Math.sin(t * 1.3 + 1) * 0.04 * daze - Math.min(0, ly) * -0.2 + 0.07 * brace + 0.24 * tuck;
     for (let b = BONE.spine_01; b <= BONE.spine_03; b++) {
       this.child(pose, b);
       this.turn(b, 0, 0, 1, roll / 3);
@@ -976,9 +1042,16 @@ export class RiggedFighter implements Fighter3D {
     this.turn(BONE.head, 0, 0, 1, tip - roll * 0.5);
 
     // Arms.
+    this.fk(pose.rot, this.lib.restT, pose.pos, this.upW, this.upP, 0, BONE.thigh_l);
     for (let i = 0; i < 2; i++) {
       const a = SIDES[i];
-      for (let b = a.cl; b <= a.ha; b++) this.child(pose, b);
+      for (let b = a.cl; b <= a.ha; b++) {
+        this.child(pose, b);
+        if (b === a.cl && brace > 0) this.turn(b, 0, 0, 1, a.sx * 0.14 * brace);
+      }
+      const busy = this.floored() || (i === this.punchSide && own);
+      this.held[i] = ease(this.held[i], busy ? 0 : 1, 14, dt);
+      if (this.held[i] > 0.01) this.byTheFace(i, this.held[i]);
       if (armK > 0.001 && i === this.punchSide) this.reach(i, armK);
     }
 
@@ -1031,51 +1104,86 @@ export class RiggedFighter implements Fighter3D {
 
   /** Bends one arm so that the glove covers the rest of the way to the target. */
   private reach(i: number, k: number): void {
-    const { P, W, v, q, armD } = this;
-    const a = SIDES[i];
-    const S = a.up * 3, E = a.lo * 3, H = a.ha * 3;
+    const { P, v, armD } = this;
+    const H = SIDES[i].ha * 3;
     this.knuckleAt(i, v, 3);
     // The clip's own path, shifted by what was missing at impact, so the glove arrives at full speed.
     for (let j = 0; j < 3; j++) v[3 + j] += (armD[j] + this.lunge[j] - this.hip[j]) * k;
-    v[4] += this.sunk * k;
-    const la = Math.hypot(P[E] - P[S], P[E + 1] - P[S + 1], P[E + 2] - P[S + 2]);
-    const lb = Math.hypot(P[H] - P[E], P[H + 1] - P[E + 1], P[H + 2] - P[E + 2]);
+    v[3] -= this.extra[0] * k;
+    v[4] += (this.sunk - this.extra[1]) * k;
     for (let it = 0; it < 3; it++) {
       this.knuckleAt(i, v, 6);
-      // Wrist goal: move it by what the knuckles are off.
-      const gx = P[H] + v[3] - v[6], gy = P[H + 1] + v[4] - v[7], gz = P[H + 2] + v[5] - v[8];
-      let dx = gx - P[S], dy = gy - P[S + 1], dz = gz - P[S + 2];
-      const d0 = Math.hypot(dx, dy, dz) || 1e-6;
-      const d = clamp(d0, Math.abs(la - lb) + 0.08, (la + lb) * 0.997);
-      dx /= d0;
-      dy /= d0;
-      dz /= d0;
-      let px = P[E] - P[S], py = P[E + 1] - P[S + 1], pz = P[E + 2] - P[S + 2];
-      const along = px * dx + py * dy + pz * dz;
-      px -= dx * along;
-      py -= dy * along;
-      pz -= dz * along;
-      let pl = Math.hypot(px, py, pz);
-      if (pl < 1e-4) {
-        py = -1;
-        pl = 1;
-      }
-      const ca = clamp((la * la + d * d - lb * lb) / (2 * la * d), -1, 1);
-      const sa = Math.sqrt(1 - ca * ca) * la / pl;
-      const ex = P[S] + dx * ca * la + px * sa, ey = P[S + 1] + dy * ca * la + py * sa, ez = P[S + 2] + dz * ca * la + pz * sa;
-      const wx = P[S] + dx * d, wy = P[S + 1] + dy * d, wz = P[S + 2] + dz * d;
-      qBetween(q, 0, P[E] - P[S], P[E + 1] - P[S + 1], P[E + 2] - P[S + 2], ex - P[S], ey - P[S + 1], ez - P[S + 2]);
-      qMul(W, a.up * 4, q, 0, W, a.up * 4);
-      qBetween(q, 0, P[H] - P[E], P[H + 1] - P[E + 1], P[H + 2] - P[E + 2], wx - ex, wy - ey, wz - ez);
-      qMul(W, a.lo * 4, q, 0, W, a.lo * 4);
-      qMul(W, a.ha * 4, q, 0, W, a.ha * 4);
-      P[E] = ex;
-      P[E + 1] = ey;
-      P[E + 2] = ez;
-      P[H] = wx;
-      P[H + 1] = wy;
-      P[H + 2] = wz;
+      // Move the wrist by what the knuckles are off.
+      this.bend(i, P[H] + v[3] - v[6], P[H + 1] + v[4] - v[7], P[H + 2] + v[5] - v[8]);
     }
+  }
+
+  /**
+   * Gloves keep the place the clip gives them in front of the face, whatever the proportions of this body, turned
+   * toward the eye of the opponent: a closed guard has to be closed and an open one open from where he stands.
+   */
+  private byTheFace(i: number, w: number): void {
+    const { P, upP, q, v } = this;
+    const h = BONE.head * 3, a = SIDES[i].ha * 3;
+    v[12] = upP[a] - upP[h];
+    v[13] = upP[a + 1] - upP[h + 1];
+    v[14] = upP[a + 2] - upP[h + 2];
+    // Heads and gloves hardly differ in size between bodies, so close to the face the distance stays as drawn.
+    const far = smooth(Math.hypot(v[12], v[13], v[14]), 0.4, 0.65);
+    const k = 1 + (this.scale - 1) * (0.25 + 0.75 * far);
+    const f = 0.1;
+    qBetween(q, 0, -upP[h], EYE_Y - upP[h + 1], EYE_Z - upP[h + 2] - f, -P[h], EYE_Y - P[h + 1], EYE_Z - P[h + 2] - f);
+    qShare(q, 4, q, 0, (1 - far) * (1 - this.lying));
+    qRot(v, 12, q, 4, v, 12);
+    w *= 1 - 0.7 * far;
+    // Folded over behind the shell the chin sinks, and the gloves with it.
+    let x = P[h] + v[12] * k - P[a], y = P[h + 1] + v[13] * k - 0.03 * this.tuck * this.guardW - P[a + 1], z = P[h + 2] + v[14] * k - P[a + 2];
+    const d = Math.hypot(x, y, z);
+    const m = (d > 0.2 ? 0.2 / d : 1) * w;
+    x *= m;
+    y *= m;
+    z *= m;
+    this.bend(i, P[a] + x, P[a + 1] + y, P[a + 2] + z);
+  }
+
+  /** Two-bone arm: puts the wrist at a point, elbow on the side where it already is; the hand turns with the forearm. */
+  private bend(i: number, gx: number, gy: number, gz: number): void {
+    const { P, W, q } = this;
+    const a = SIDES[i];
+    const S = a.up * 3, E = a.lo * 3, H = a.ha * 3;
+    const la = Math.hypot(P[E] - P[S], P[E + 1] - P[S + 1], P[E + 2] - P[S + 2]);
+    const lb = Math.hypot(P[H] - P[E], P[H + 1] - P[E + 1], P[H + 2] - P[E + 2]);
+    let dx = gx - P[S], dy = gy - P[S + 1], dz = gz - P[S + 2];
+    const d0 = Math.hypot(dx, dy, dz) || 1e-6;
+    const d = clamp(d0, Math.abs(la - lb) + 0.13, (la + lb) * 0.997);
+    dx /= d0;
+    dy /= d0;
+    dz /= d0;
+    let px = P[E] - P[S], py = P[E + 1] - P[S + 1], pz = P[E + 2] - P[S + 2];
+    const along = px * dx + py * dy + pz * dz;
+    px -= dx * along;
+    py -= dy * along;
+    pz -= dz * along;
+    let pl = Math.hypot(px, py, pz);
+    if (pl < 1e-4) {
+      py = -1;
+      pl = 1;
+    }
+    const ca = clamp((la * la + d * d - lb * lb) / (2 * la * d), -1, 1);
+    const sa = Math.sqrt(1 - ca * ca) * la / pl;
+    const ex = P[S] + dx * ca * la + px * sa, ey = P[S + 1] + dy * ca * la + py * sa, ez = P[S + 2] + dz * ca * la + pz * sa;
+    const wx = P[S] + dx * d, wy = P[S + 1] + dy * d, wz = P[S + 2] + dz * d;
+    qBetween(q, 0, P[E] - P[S], P[E + 1] - P[S + 1], P[E + 2] - P[S + 2], ex - P[S], ey - P[S + 1], ez - P[S + 2]);
+    qMul(W, a.up * 4, q, 0, W, a.up * 4);
+    qBetween(q, 0, P[H] - P[E], P[H + 1] - P[E + 1], P[H + 2] - P[E + 2], wx - ex, wy - ey, wz - ez);
+    qMul(W, a.lo * 4, q, 0, W, a.lo * 4);
+    qMul(W, a.ha * 4, q, 0, W, a.ha * 4);
+    P[E] = ex;
+    P[E + 1] = ey;
+    P[E + 2] = ez;
+    P[H] = wx;
+    P[H + 1] = wy;
+    P[H + 2] = wz;
   }
 
   /** Two-bone leg to the ankle in v[0..2]; the heel comes up when the hips are too far away. */
