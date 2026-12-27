@@ -241,7 +241,7 @@ Hard limits:
 - A punch takes 130 (jab) to 160 ms (hook, uppercut) from being seen to its impact, 170 ms more between two camera players.
 - Punch timestamps older than 400 ms are clamped to 400 ms, future ones to now.
 - WebSocket messages are capped at 64 KB. State goes out only when it changes (at most 10 Hz, with a 1 s heartbeat) and right after any event.
-- A disconnect mid-match pauses it for up to 60 s, then forfeits. Rooms with nobody connected are dropped after 10 minutes.
+- A disconnect mid-match pauses it for up to 60 s, then forfeits. A player whose line goes dead without hanging up counts as disconnected after 8 s of silence (clients ping every 3 s), and both sides are told. Rooms with nobody connected are dropped after 10 minutes.
 
 ### Picture And Sound
 
@@ -342,7 +342,7 @@ Free plan limits, reset daily at 00:00 UTC: 100,000 Worker requests and 100,000 
 2. Use good light in front of you, not behind you. Turn off low light compensation in your camera settings: in a dim room many webcams drop to 15 fps, and a fast punch then fits between two pictures. The webcam preview says so when the camera or tracking runs slow, and if your camera allows it the setup panel then offers **Faster camera**, which trades brightness for speed.
 3. Hold your hands up by your face for a second. The game measures your shoulders and where your guard sits.
 4. Punch the opponent in the face three times. This tells the game how high and how far you punch. The countdown starts by itself. If your punches are not recognized, **Start without** appears after a few seconds.
-5. After a practice fight, hold your guard for a moment to fight again.
+5. After a fight, hold your guard for a moment to fight again. Online, the rematch starts when both have done so.
 
 ### Punching
 
@@ -405,7 +405,7 @@ All numbers come from `shared/rules.ts`.
 | `/practice?vs=reed&level=hard` | Straight into that fight. `&arena=grand`, `gym` or `rooftop` picks the place. |
 | `/create` | Create a room, then share the opponent and viewer links |
 | `/join/CODE` | Invite link for the opponent; opens the spectator view if the room is full |
-| `/play/CODE` | Your own seat in room `CODE`; reloading it rejoins the same corner |
+| `/play/CODE` | Your own seat in room `CODE`; reloading it rejoins the same corner, a second window of the same browser gets the other one |
 | `/watch/CODE` | Watch room `CODE` |
 
 ### Flags

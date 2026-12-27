@@ -114,6 +114,7 @@ export function startServer(port: number, opts: { tickMs?: number; dataFile?: st
     const conn: Conn = {
       send: (m: ServerMsg) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(m)),
       sendRaw: (json: string) => ws.readyState === ws.OPEN && ws.send(json),
+      drop: () => ws.terminate(),
     };
     const session = new Session(conn, registry, now);
     ws.on('message', (data) => session.message(String(data)));

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RULES } from '../shared/rules.ts';
 import type { ServerMsg } from '../shared/types.ts';
-import { Room, type Conn } from '../server/room.ts';
+import { Room, SILENT_MS, type Conn } from '../server/room.ts';
 import { decodeBody, decodeSnapshot, encodeBody, encodeSnapshot } from '../shared/wire.ts';
 
 function conn(): Conn & { msgs: ServerMsg[] } {
@@ -92,6 +92,67 @@ describe('room', () => {
     const s2 = conn();
     room.watch(s2);
     expect(s2.msgs).toContainEqual({ t: 'event', ev: { e: 'matchEnd', result: { kind: 'forfeit', winner: 0 } } });
+  });
+
+  it('knows how both stand when the fight begins, even if they have not moved since', () => {
+    const { room, a, b, ready } = setup();
+    room.handle(a, 0, { t: 'body', b: [0, 0, 1], at: 0 });
+    room.handle(a, 0, ready);
+    room.handle(b, 1, ready);
+    expect(room.match!.bodyOf(0).guard).toBe('high');
+  });
+
+  it('never starts a rematch for a player who only reconnected during the last fight', () => {
+    const { room, a, b, ready, clock } = setup();
+    room.handle(a, 0, ready);
+    room.handle(b, 1, ready);
+    const token = (b.msgs.find((m) => m.t === 'joined') as Extract<ServerMsg, { t: 'joined' }>).token!;
+    room.leave(b);
+    const b2 = conn();
+    room.join(b2, token);
+    // The client repeats its last word after every reconnect.
+    room.handle(b2, 1, ready);
+    room.match!.forfeit(1);
+    clock.advance(20);
+    room.tick();
+    room.handle(a, 0, ready);
+    expect(room.match!.phase).toBe('ended');
+    room.handle(b2, 1, ready);
+    expect(room.match!.phase).toBe('countdown');
+  });
+
+  it('gives a second window of the same browser its own seat', () => {
+    let t = 0;
+    const room = new Room('ABCD', () => t);
+    const a = conn(), b = conn(), c = conn();
+    room.join(a);
+    const token = (a.msgs[0] as Extract<ServerMsg, { t: 'joined' }>).token!;
+    // It only knows the token from the shared storage: good for an empty seat, not for one in use.
+    expect(room.join(b, undefined, token)).toBe(1);
+    room.leave(a);
+    expect(room.join(c, undefined, token)).toBe(0);
+    // The window that sat there itself always gets its seat back, also from a dead connection.
+    expect(room.join(conn(), token)).toBe(0);
+  });
+
+  it('pauses when a player falls silent without hanging up, and lets them back in', () => {
+    const { room, a, b, ready, clock } = setup();
+    room.handle(a, 0, ready);
+    room.handle(b, 1, ready);
+    const run = (ms: number, who: Conn[]) => {
+      for (let n = 0; n < ms / 1000; n++) {
+        clock.advance(1000);
+        for (const w of who) room.alive(w);
+        room.tick();
+      }
+    };
+    run(6_000, [a, b]);
+    expect(room.match!.paused).toBe(false);
+    run(SILENT_MS + 2_000, [a]);
+    expect(room.match!.paused).toBe(true);
+    const token = (b.msgs.find((m) => m.t === 'joined') as Extract<ServerMsg, { t: 'joined' }>).token!;
+    expect(room.join(conn(), token)).toBe(1);
+    expect(room.match!.paused).toBe(false);
   });
 
   it('forfeits after the rejoin window', () => {

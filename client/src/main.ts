@@ -79,24 +79,24 @@ function howTo(): HTMLElement {
         h('ol', { class: 'steps' },
           h('li', {}, 'Put the laptop at chest height and stand 1 to 2 m away.'),
           h('li', {}, 'Light in front of you, not behind you. Turn off low light compensation in your camera settings.'),
-          h('li', {}, 'Hands up by your face for a second, then press Ready.'),
+          h('li', {}, 'Hands up by your face for a second, then punch the opponent in the face three times.'),
         ),
       ),
       section('Punching',
-        h('p', {}, 'Punch at the camera as fast as you like. The marker on your opponent shows where it goes: stand tall for the head, crouch for the body.'),
+        h('p', {}, 'Punch at them as fast as you like. The arms on screen are yours: a fist at the height of their head hits the head, a lower one the body.'),
         h('ul', { class: 'moves' },
-          h('li', {}, h('b', {}, 'Green'), 'Open. Everything you throw lands.'),
-          h('li', {}, h('b', {}, 'Blue'), 'Guarded. Go for the other level.'),
-          h('li', {}, h('b', {}, 'Grey'), 'Moving out of the way. Wait, or throw a hook.'),
+          h('li', {}, h('b', {}, 'Blocked'), 'Their gloves were there. Go for the other level, or keep at it until the guard breaks.'),
+          h('li', {}, h('b', {}, 'Slipped'), 'They moved sideways. A hook catches that.'),
+          h('li', {}, h('b', {}, 'Ducked'), 'They went under it. An uppercut catches that.'),
         ),
       ),
       section('Not getting hit',
-        h('p', {}, 'A punch goes to where your head was when its ring lit up. Be somewhere else when it lands.'),
+        h('p', {}, 'The edge of the screen turns red on the side a punch comes from. When the arrows light up, get your head out of the way.'),
         h('ul', { class: 'moves' },
           h('li', {}, h('b', {}, 'Jab, cross'), 'Slip to either side, or duck.'),
           h('li', {}, h('b', {}, 'Hook'), 'Duck.'),
           h('li', {}, h('b', {}, 'Uppercut'), 'Slip to either side.'),
-          h('li', {}, h('b', {}, 'Guard'), 'Both hands by your face stop head punches. Crouch behind them to cover the body too.'),
+          h('li', {}, h('b', {}, 'Guard'), 'Arms that are not punching cover your head. Crouch to cover the body too. Blocking wears you out.'),
         ),
         h('p', { class: 'note' }, 'Make a punch miss and your next one hits half as hard again.'),
       ),
@@ -141,9 +141,28 @@ function title(): void {
   ));
 }
 
+/** Says so while there is no connection; a fight that silently stops answering looks broken. */
+function watchConnection(link: OnlineLink): void {
+  const note = h('div', { class: 'offline', role: 'status' });
+  document.body.append(note);
+  let was = false;
+  let timer = 0;
+  link.onConnection = (up) => {
+    clearTimeout(timer);
+    if (up) {
+      was = true;
+      note.classList.remove('on');
+      return;
+    }
+    note.textContent = was ? 'Connection lost. Reconnecting...' : 'The server does not answer. Trying again...';
+    timer = window.setTimeout(() => note.classList.add('on'), 300);
+  };
+}
+
 function online(mode: { create: true } | { join: string }): void {
   const input = makeInput();
   const link = new OnlineLink(mode);
+  watchConnection(link);
   let view: ReturnType<typeof startPlayer> | null = null;
   link.onJoined = (code, slot) => {
     if (location.pathname !== `/play/${code}`) history.replaceState(null, '', `/play/${code}${location.search}`);
@@ -176,6 +195,7 @@ else if (path === '/create') online({ create: true });
 else if (m?.[1] === 'play' || m?.[1] === 'join') online({ join: m[2].toUpperCase() });
 else if (m?.[1] === 'watch') {
   const link = new OnlineLink({ watch: m[2].toUpperCase() });
+  watchConnection(link);
   link.onError = showError;
   startSpectator(app, link, { code: m[2].toUpperCase() });
 } else go('/');

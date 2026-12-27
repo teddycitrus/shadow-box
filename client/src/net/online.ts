@@ -9,7 +9,12 @@ const AUDIO_SYNC_MS = 180;
 
 export type Connect = { create: true } | { join: string } | { watch: string };
 
+/** No answer to a ping for this long and the line counts as dead, even if the browser has not noticed. */
+const DEAD_MS = 6_000;
+
+/** The window's own seat is kept for the window; other windows of the browser only see that there was one. */
 const tokenKey = (code: string) => `shadowbox:token:${code}`;
+const oldKey = (code: string, slot: Slot) => `${tokenKey(code)}:${slot}`;
 
 /** WebSocket link to the authoritative server, with clock sync and automatic reconnect. */
 export class OnlineLink implements MatchLink {
@@ -26,6 +31,8 @@ export class OnlineLink implements MatchLink {
   /** Last body sent, so a still player sends nothing. */
   private sent: WireBody | null = null;
   private closed = false;
+  /** When the first ping went out that has not been answered. */
+  private unanswered: number | null = null;
 
   constructor(private mode: Connect) {
     this.open();
@@ -52,15 +59,22 @@ export class OnlineLink implements MatchLink {
       else if ('watch' in m) this.send({ t: 'watch', code: m.watch });
       else {
         const code = this.code ?? (m as { join: string }).join;
-        this.send({ t: 'join', code, token: localStorage.getItem(tokenKey(code)) ?? undefined });
+        const old = [oldKey(code, 0), oldKey(code, 1)].map((k) => localStorage.getItem(k)).filter((x) => x !== null);
+        this.send({ t: 'join', code, token: sessionStorage.getItem(tokenKey(code)) ?? undefined, old });
       }
       for (let i = 0; i < 5; i++) setTimeout(() => this.ping(), i * 120);
     };
-    ws.onmessage = (e) => this.receive(JSON.parse(e.data as string) as ServerMsg);
-    ws.onclose = () => {
-      this.onConnection(false);
-      if (!this.closed) setTimeout(() => this.open(), 1500);
-    };
+    ws.onmessage = (e) => this.ws === ws && this.receive(JSON.parse(e.data as string) as ServerMsg);
+    ws.onclose = () => this.lost(ws);
+  }
+
+  private lost(ws: WebSocket): void {
+    if (this.ws !== ws) return;
+    this.ws = null;
+    this.unanswered = null;
+    if (this.closed) return;
+    this.onConnection(false);
+    setTimeout(() => this.open(), 1500);
   }
 
   private receive(m: ServerMsg): void {
@@ -69,7 +83,10 @@ export class OnlineLink implements MatchLink {
         this.code = m.code;
         this.slot = m.slot;
         this.sent = null;
-        if (m.token) localStorage.setItem(tokenKey(m.code), m.token);
+        if (m.token && m.slot !== null) {
+          sessionStorage.setItem(tokenKey(m.code), m.token);
+          localStorage.setItem(oldKey(m.code, m.slot), m.token);
+        }
         if (this.lastReady) this.send(this.lastReady);
         this.onJoined(m.code, m.slot);
         break;
@@ -78,6 +95,7 @@ export class OnlineLink implements MatchLink {
         this.onError(m.msg);
         break;
       case 'pong': {
+        this.unanswered = null;
         const now = performance.now();
         const rtt = now - m.c;
         if (rtt <= this.bestRtt * 1.2 || rtt < 60) {
@@ -92,9 +110,13 @@ export class OnlineLink implements MatchLink {
       case 'body':
         this.handlers.body(m.slot, decodeBody(m.b));
         break;
-      case 'state':
-        this.handlers.state(decodeSnapshot(m.s), m.r ?? null);
+      case 'state': {
+        const s = decodeSnapshot(m.s);
+        // The fight has begun: being ready is used up, and must not be repeated after a reconnect.
+        if (this.lastReady && s.phase !== 'lobby' && s.phase !== 'ended') this.lastReady.ready = false;
+        this.handlers.state(s, m.r ?? null);
         break;
+      }
       case 'event': {
         // Every client schedules the event's sounds for the same server moment (event time plus a
         // small shared latency budget), with the same seeded random choices.
@@ -110,6 +132,14 @@ export class OnlineLink implements MatchLink {
   }
 
   private ping(): void {
+    const now = performance.now(), ws = this.ws;
+    if (ws?.readyState !== WebSocket.OPEN) return;
+    if (this.unanswered !== null && now - this.unanswered > DEAD_MS) {
+      this.lost(ws);
+      ws.close();
+      return;
+    }
+    this.unanswered ??= now;
     this.send({ t: 'ping', c: Math.round(performance.now() * 10) / 10 });
   }
 

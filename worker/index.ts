@@ -73,6 +73,7 @@ export class RoomDO extends DurableObject<Env> {
       sendRaw: (json: string) => {
         if (ws.readyState === WebSocket.OPEN) ws.send(json);
       },
+      drop: () => ws.close(1001, 'silent'),
     };
     const session = new Session(conn, {
       // Reuse a live room on a create race; otherwise start fresh so stale results do not leak.

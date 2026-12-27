@@ -23,6 +23,7 @@ let server: Awaited<ReturnType<typeof startServer>>;
 let a: Client;
 let b: Client;
 let offset = 0;
+let pings: ReturnType<typeof setInterval> | undefined;
 
 function connect(port: number): Promise<Client> {
   const ws = new WebSocket(`ws://localhost:${port}/ws`);
@@ -101,6 +102,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  clearInterval(pings);
   a?.ws.terminate();
   b?.ws.terminate();
   await server?.close();
@@ -121,6 +123,8 @@ test('two clients play a match to a KO over the websocket', async () => {
 
   const t0 = performance.now();
   a.send({ t: 'ping', c: t0 });
+  // Like the real client, which is taken for gone when it stops.
+  pings = setInterval(() => [a, b].forEach((c) => c.send({ t: 'ping', c: performance.now() })), 3_000);
   const pong = a.log[await waitFor(a, (m) => m.t === 'pong' && m.c === t0)];
   if (pong.t === 'pong') offset = pong.s - (t0 + performance.now()) / 2;
 

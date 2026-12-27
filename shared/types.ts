@@ -127,7 +127,8 @@ export interface LobbyPlayer {
 
 export type ClientMsg =
   | { t: 'create' }
-  | { t: 'join'; code: string; token?: string }
+  /** `token` is the seat this window sat in; `old` are tokens other windows of the browser left behind. */
+  | { t: 'join'; code: string; token?: string; old?: string[] }
   | { t: 'watch'; code: string }
   | { t: 'ping'; c: number }
   | { t: 'ready'; ready: boolean; calibrated: boolean; stance: Stance; fighter: FighterId }

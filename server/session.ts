@@ -29,6 +29,7 @@ export class Session {
     const conn = this.conn;
     if (m.t === 'ping') {
       conn.send({ t: 'pong', c: m.c, s: Math.round(this.now()) });
+      this.room?.alive(conn);
       return;
     }
     if (!this.room) {
@@ -43,7 +44,7 @@ export class Session {
           room.watch(conn);
           this.room = room;
         } else {
-          this.slot = room.join(conn, m.token);
+          this.slot = room.join(conn, m.token, ...(Array.isArray(m.old) ? m.old : []));
           if (this.slot === null) conn.send({ t: 'error', msg: `Room ${code} is full. Opening the spectator view.` });
           else this.room = room;
         }

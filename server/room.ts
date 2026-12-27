@@ -11,6 +11,8 @@ export interface Conn {
   send(m: ServerMsg): void;
   /** Sends an already serialized message, so a broadcast is stringified once for everyone. */
   sendRaw?(json: string): void;
+  /** Ends a connection that has gone silent, so its owner notices and connects again. */
+  drop?(): void;
 }
 
 interface Player {
@@ -23,6 +25,8 @@ interface Player {
   /** Last body received, for anyone who joins later. */
   body: WireBody | null;
   leftAt: number;
+  /** When this player was last heard from; null until the first ping, which starts the watch. */
+  heardAt: number | null;
 }
 
 const PUNCHES = new Set<string>(['jab', 'cross', 'leftHook', 'rightHook', 'leftUppercut', 'rightUppercut']);
@@ -30,6 +34,8 @@ const ACTIVE = new Set(['countdown', 'round', 'break']);
 /** Snapshot rate cap, and the longest gap between snapshots while a match runs. */
 const STATE_MS = 100;
 const STATE_HEARTBEAT_MS = 1_000;
+/** Clients ping every three seconds. One that is silent this long in a fight has lost its line, though nobody hung up. */
+export const SILENT_MS = 8_000;
 
 /** Web Crypto works in Node and in Workers, so the room runs unchanged in both. */
 function randomHex(bytes: number): string {
@@ -61,8 +67,10 @@ export class Room {
     return this.spectators.size === 0 && this.players.every((p) => !p?.conn);
   }
 
-  join(conn: Conn, token?: string): Slot | null {
-    const slot = this.players.findIndex((p) => p && token && p.token === token);
+  /** `token` always gets its seat back. The `old` ones only do while nobody sits there, so two windows of one browser can fight each other. */
+  join(conn: Conn, token?: string, ...old: string[]): Slot | null {
+    let slot = this.players.findIndex((p) => p && token && p.token === token);
+    if (slot < 0) slot = this.players.findIndex((p) => p && !p.conn && old.includes(p.token));
     if (slot >= 0) return this.attach(slot as Slot, conn);
     let free = this.players.findIndex((p) => p === null);
     // Outside a live match, a seat whose player has left can go to someone new.
@@ -74,7 +82,7 @@ export class Room {
     if (free < 0) return null;
     this.players[free] = {
       token: randomHex(12), conn: null, calibrated: false, ready: false,
-      stance: 'orthodox', fighter: free === 0 ? 'ortega' : 'reed', body: null, leftAt: 0,
+      stance: 'orthodox', fighter: free === 0 ? 'ortega' : 'reed', body: null, leftAt: 0, heardAt: null,
     };
     return this.attach(free as Slot, conn);
   }
@@ -82,6 +90,7 @@ export class Room {
   private attach(slot: Slot, conn: Conn): Slot {
     const p = this.players[slot]!;
     p.conn = conn;
+    p.heardAt = null;
     conn.send({ t: 'joined', code: this.code, role: 'player', slot, token: p.token });
     if (this.match?.paused && this.players.every((x) => x?.conn)) this.match.resume(this.now());
     this.sendLobby();
@@ -127,11 +136,18 @@ export class Room {
     this.flush();
   }
 
+  /** A ping came in. */
+  alive(conn: Conn): void {
+    const p = this.players.find((x) => x?.conn === conn);
+    if (p) p.heardAt = this.now();
+  }
+
   handle(conn: Conn, slot: Slot, m: ClientMsg): void {
     const p = this.players[slot];
     if (!p || p.conn !== conn) return;
-    this.lastActivity = this.now();
     const now = this.now();
+    this.lastActivity = now;
+    if (p.heardAt !== null) p.heardAt = now;
     switch (m.t) {
       case 'body': {
         const body = decodeBody(m.b);
@@ -146,7 +162,8 @@ export class Room {
         this.flush();
         break;
       case 'ready':
-        p.ready = m.ready;
+        // A client repeats its last word when it reconnects; in a fight that is not a wish for the next one.
+        p.ready = m.ready && !(this.match && ACTIVE.has(this.match.phase));
         p.calibrated = m.calibrated;
         p.stance = m.stance === 'southpaw' ? 'southpaw' : 'orthodox';
         if (FIGHTER_IDS.includes(m.fighter)) p.fighter = m.fighter;
@@ -160,8 +177,14 @@ export class Room {
     if (this.match && this.match.phase !== 'ended') return;
     if (!this.players.every((p) => p?.conn && p.ready && p.calibrated)) return;
     this.match = new Match();
-    for (const p of this.players) p!.ready = false;
-    this.match.start(this.now());
+    const now = this.now();
+    this.match.start(now);
+    for (const slot of [0, 1] as const) {
+      const p = this.players[slot]!;
+      p.ready = false;
+      // Clients only send a body when it changes.
+      if (p.body) this.match.setBody(slot, decodeBody(p.body), now, now);
+    }
     this.sendState(true);
   }
 
@@ -169,6 +192,12 @@ export class Room {
     const now = this.now();
     const m = this.match;
     if (m) {
+      for (const p of this.players) {
+        const c = p?.conn;
+        if (!c || p.heardAt === null || now - p.heardAt < SILENT_MS || !ACTIVE.has(m.phase)) continue;
+        this.leave(c);
+        c.drop?.();
+      }
       if (m.paused) {
         for (const [i, p] of this.players.entries()) {
           if (p && !p.conn && now - p.leftAt > RULES.rejoinMs) m.forfeit(i as Slot);

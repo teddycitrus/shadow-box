@@ -103,6 +103,12 @@ Read this before designing a feature or changing a threshold. Add an entry whene
 - **First use during the fight.** Compiled shaders still cost 40 ms on their first draw, and building the sound took 117 ms at the bell. Rule: draw every effect and every kind of lettering once while loading, and look for frames over 40 ms in a whole recorded round, not at the average.
 - **Measuring the player before they stand still.** The arm solver kept the body size from while they walked up to the camera; the warm-up then took up to 8 seconds longer. Rule: start measuring when the guard is held.
 
+## Online
+
+- **Reviewing only the path that was being worked on.** Dozens of checks of camera and practice, and the online lobby was only ever tested with two separate browser profiles. A second window of the same browser took over the first one's seat, a line that died without hanging up left the other player boxing a statue, a reconnect counted as agreeing to the next rematch, and a player who stood still started the fight without a guard. Rule: after a big change, read every way into and out of a fight, and write the failing test before the fix.
+- **A fake that is not broken enough.** The first check of a dead line still let new connections through and passed without testing anything. Rule: see the check fail, or see the thing it checks for on screen, before believing it.
+- **Help text that outlives the feature.** How to play explained the target marker for hours after it was gone. Rule: removing a feature includes searching for its name in every text the player can read.
+
 ## Voices
 
 - **Trusting a prompt for a voice.** Asked for the grunt of a giant with a deep bass, the generator gave 300 Hz; five of eight fighters were heard as laughing, one said "Hello". Nobody can check a hundred takes by ear at night. Rule: measure pitch and length, let speech recognition say what it hears with real pauses in between, make the bad ones again, and leave out what still fails.

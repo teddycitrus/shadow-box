@@ -82,7 +82,7 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
     introduced = id;
     await sound.unlock();
     await sound.prepare([id]);
-    if (foeId === id && (!snap || snap.phase === 'lobby')) sound.announce(`${mySlot === 0 ? 'blue' : 'red'}_${id}`);
+    if (foeId === id && (!snap || snap.phase === 'lobby' || snap.phase === 'ended')) sound.announce(`${mySlot === 0 ? 'blue' : 'red'}_${id}`);
   };
   if (opts.practice) void introduce(foeId);
   /** Whose voice belongs to which corner; the player has no voice but their own. */
@@ -161,19 +161,34 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
     return { ...punch, target: a.target, off: a.off, ...(p.swing ? { swing: [p.swing[0], p.swing[1], p.speed] as Punch['swing'] } : {}) };
   }
 
-  /** After a practice fight: the guard held for a moment starts the next one, without a walk to the laptop. */
-  const again = { bar: h('i'), from: 0, since: 0 };
+  /** After a fight: the guard held for a moment asks for the next one, without a walk to the laptop. */
+  const again = { bar: h('i'), from: 0, since: 0, asked: false, foeAsked: false, foeHere: true };
+  const againText = h('p', { class: 'again', role: 'status' }), againBar = h('div', { class: 'progress' }, again.bar);
   const REMATCH = { afterMs: 3_000, holdMs: 1_600 };
 
   function holdForRematch(up: boolean): void {
-    if (!opts.practice || input.kind !== 'camera' || snap?.phase !== 'ended') return;
+    if (input.kind !== 'camera' || snap?.phase !== 'ended' || again.asked || !again.foeHere) return;
     const now = performance.now();
     if (!up || now - again.from < REMATCH.afterMs) again.since = now;
     const k = Math.min(1, (now - again.since) / REMATCH.holdMs);
     again.bar.style.width = `${Math.round(k * 100)}%`;
     if (k < 1) return;
     again.from = again.since = now;
+    rematch();
+  }
+
+  function rematch(): void {
+    again.asked = !opts.practice;
+    drawAgain();
     setup.setReady(true);
+  }
+
+  function drawAgain(): void {
+    const { asked, foeAsked, foeHere } = again, camera = input.kind === 'camera';
+    const how = opts.practice ? 'Hold your guard to fight again' : foeAsked ? 'They want a rematch. Hold your guard to accept' : 'Hold your guard for a rematch';
+    againText.textContent = !foeHere ? 'Your opponent has left' : asked ? 'Waiting for your opponent' : camera ? how : foeAsked ? 'They want a rematch' : '';
+    againText.hidden = !againText.textContent;
+    againBar.hidden = !camera || asked || !foeHere;
   }
 
   input.onTick = (t) => {
@@ -204,6 +219,10 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
     lobby(ps, spectators) {
       setup.lobby(ps, spectators, mySlot);
       const them = ps[other(mySlot)];
+      if (!opts.practice) {
+        Object.assign(again, { asked: ps[mySlot]?.ready ?? false, foeAsked: them?.ready ?? false, foeHere: them?.connected ?? false });
+        drawAgain();
+      }
       if (them && !opts.practice) {
         void loadFoe(them.fighter);
         void introduce(them.fighter);
@@ -349,14 +368,12 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
     endPanel.className = `panel end ${winner === null ? 'draw' : won ? 'win' : 'lose'}`;
     again.from = again.since = performance.now();
     again.bar.style.width = '0%';
+    drawAgain();
     endPanel.replaceChildren(
       h('h2', {}, winner === null ? 'Draw' : won ? 'You win' : 'You lose'),
-      ...(opts.practice && input.kind === 'camera' ? [h('p', { class: 'again' }, 'Hold your guard to fight again'), h('div', { class: 'progress' }, again.bar)] : []),
+      againText, againBar,
       h('div', { class: 'row' },
-        button(opts.practice ? 'Fight again' : 'Rematch', () => {
-          if (!opts.practice) endPanel.querySelector('h2')!.textContent = 'Waiting for opponent...';
-          setup.setReady(true);
-        }, 'primary'),
+        button(opts.practice ? 'Fight again' : 'Rematch', rematch, 'primary'),
         opts.practice ? button('Other opponent', () => go('/practice'), 'ghost') : null,
         button('Title', () => go('/'), 'ghost')),
     );
