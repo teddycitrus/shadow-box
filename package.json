@@ -1,7 +1,7 @@
 {
   "name": "keyboard-warrior",
   "version": "0.1.0",
-  "description": "Webcam-controlled browser boxing game. MediaPipe pose tracking, Three.js arena, WebSocket 1v1 and spectators.",
+  "description": "Webcam-controlled browser boxing game. MoveNet pose tracking, Three.js arena, WebSocket 1v1 and spectators.",
   "author": "teddycitrus",
   "license": "MIT",
   "private": true,
@@ -21,7 +21,6 @@
   },
   "dependencies": {
     "@litertjs/core": "2.6.0",
-    "@mediapipe/tasks-vision": "1.2.2",
     "three": "0.187.0",
     "ws": "8.22.1"
   },
