@@ -162,6 +162,8 @@ export class Bot {
   }
 
   private throw(punch: Punch, now: number, scale: number): void {
+    // Gloves in front of the face leave the ribs open, and everybody in this sport knows it.
+    if (punch.target === 'head' && this.match.bodyOf(this.target).guard === 'high' && this.rand() < this.lv.under) punch = { ...punch, target: 'body' };
     const kind = punchKind(punch.type);
     const tired = this.match.fighters[this.slot].stamina < RULES.gassedBelow ? 1.3 : 1;
     const goAt = now + this.style.windup[kind] * this.lv.windup * scale * tired * this.between(0.92, 1.12);

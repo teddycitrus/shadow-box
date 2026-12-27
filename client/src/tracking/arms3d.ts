@@ -12,6 +12,7 @@ export interface P3 {
 export interface ArmAt {
   wrist: P3;
   elbow: P3;
+  shoulder: P3;
 }
 
 /** Body sizes in metres, and the camera's focal length in frame heights (about 49 degrees tall). */
@@ -111,12 +112,23 @@ export class ArmSolver {
    * learned from the same number the game decides on, so the two always agree.
    */
   fist(hand: Hand, from: number): P3 | null {
+    const end = this.furthest(hand, from);
+    if (!end) return null;
+    this.learn(end);
+    return this.level(end);
+  }
+
+  /** The same while the strike is still under way: a first guess, nothing is learned from it. */
+  peek(hand: Hand, from: number): P3 | null {
+    const end = this.furthest(hand, from);
+    return end && this.level(end);
+  }
+
+  private furthest(hand: Hand, from: number): P3 | null {
     const seen = this.trail[hand].filter((q) => q.t >= from);
     if (!seen.length) return null;
     const a = seen[0].p, gone = (p: P3) => Math.hypot(p.x - a.x, p.y - a.y, p.z - a.z);
-    const end = seen.reduce((b, c) => (gone(c.p) > gone(b.p) ? c : b)).p;
-    this.learn(end);
-    return this.level(end);
+    return seen.reduce((b, c) => (gone(c.p) > gone(b.p) ? c : b)).p;
   }
 
   update(f: BodyFrame): Record<Hand, ArmAt> {
@@ -149,7 +161,7 @@ export class ArmSolver {
       const tr = this.trail[hand];
       tr.push({ t: f.t, p: raw });
       while (tr[0].t < f.t - 600) tr.shift();
-      out[hand] = { wrist: this.level(raw), elbow: this.level({ x: eye.x - e2.x, y: eye.y - e2.y, z: eye.z - e2.z }) };
+      out[hand] = { wrist: this.level(raw), elbow: this.level({ x: eye.x - e2.x, y: eye.y - e2.y, z: eye.z - e2.z }), shoulder: this.level({ x: eye.x - s.x, y: eye.y - s.y, z: eye.z - s.z }) };
     }
     if (f.t > this.busyUntil) {
       const z = clamp((out.left.wrist.z + out.right.wrist.z) / 2, 0.08, 0.32);

@@ -96,7 +96,7 @@ Keyboard Warrior is a browser boxing game you play with your body. A webcam trac
 Key capabilities:
 
 * **Punch at full speed**: strikes are caught while the arm is still going out, on the CPU, away from the thread and the GPU that draw the game. A guard held for a second and three punches at the opponent's face are the whole calibration.
-* **Your own arms**: the gloves on screen are your fists at every moment, rebuilt in 3D from the camera. No punch is a recorded animation. What your glove goes at is what it hits.
+* **Your own arms**: every punch leaves from your guard, goes where your fist goes and comes home when your arm does. No punch is a recorded animation, and the arm on screen can only do what a human arm can. What your glove goes at is what it hits.
 * **Real dodging**: a punch goes to where your head was. Be somewhere else when it lands.
 * **Eight fighters**: each with their own body, face, kit, stance, punches, habits, taunt and temper.
 * **Three arenas**: a championship arena, an old brick gym and a rooftop at night.
@@ -219,9 +219,10 @@ flowchart LR
 The gloves are never a played animation when a camera is watching:
 
 1. **Depth from bone lengths** (`arms3d.ts`). An upper arm and a forearm do not change length, so how short they look in the picture says how much they point at the camera. That gives elbow and wrist in 3D from the flat joints.
-2. **Drawing** (`live-hand.ts`). The glove goes where the wrist is, on every frame, about 35 ms after the picture was taken. Reach is stretched, because a real arm is shorter than the gap to the opponent. When a strike is seen the glove completes its reach along the player's own line: a jab is out and back in about five camera pictures, and the one at full length is often missing.
-3. **Height reference.** The lean of the screen, the lens and the height of the camera are unknown, so three punches at the opponent's face set what "face height" means for this player. They have to agree with each other. Later face punches refine it; body punches cannot move it.
-4. **What a fist hits** (`aim.ts`). High is the head, low the body. An opponent who stands still is always met. One who has slipped or ducked is met by a fist that goes closer to where the head is than to where it was.
+2. **Home or out** (`arm-look.ts`). A hand that is not thrown or clearly stretched out is at home, and the glove is held in guard. Where people let their hands wander between punches says nothing, and showing it looks restless. The rules use the same answer, so gloves that look up do block.
+3. **A human arm** (`live-arm.ts`). Two bones of fixed length on a shoulder that turns as far as a shoulder turns. All input goes through six numbers (reach, two directions, elbow, forearm twist, shoulder), each kept within what a person can do and moved without kinks, so noise can neither stretch nor bend the arm wrongly. Direction, swing, speed and elbow of a punch come from the player's own movement. What the arm is too short for, a step forward of up to 13 cm covers.
+4. **Height reference.** The lean of the screen, the lens and the height of the camera are unknown, so three punches at the opponent's face set what "face height" means for this player. They have to agree with each other. Later face punches refine it; body punches cannot move it.
+5. **What a fist hits** (`aim.ts`). High is the head, low the body. An opponent who stands still is always met. One who has slipped or ducked is met by a fist that goes closer to where the head is than to where it was.
 
 ### Deciding Hits
 
@@ -229,7 +230,7 @@ The gloves are never a played animation when a camera is watching:
 
 1. **Down or protected:** the punch meets nobody.
 2. **Dodged:** the head is at least 0.4 shoulder widths to the side or 0.35 below where the punch went (see [Not Getting Hit](#not-getting-hit)). This opens a counter window of 900 ms.
-3. **Blocked:** a guard covered that level: 15% of the damage, and stamina.
+3. **Blocked:** a guard covered that level: 20% of the damage, and stamina. Hands that are not out are in guard. When the stamina is gone the guard breaks open for 1.2 s.
 4. **Hit.** Full damage, x0.6 when tired, x1.5 as a counter.
 
 Bots are judged by what was on the player's screen when the punch was thrown. They cannot react to a punch that is already on its way. Camera players are judged by where the head really is when the punch arrives, 70 ms either way.
@@ -254,13 +255,15 @@ Measured on recordings of eight people: the owner's sessions and drills, and pub
 
 | What | Score |
 | --- | --- |
-| Strike network, on strangers it was not trained on | 103 of 130 punches found, 13 false strikes a minute |
-| Strike network, on the owner's fights, not trained on them | 56 of 60 found |
-| Joints and network together, on those fights | 60 of 60 found, 2 to 3 false strikes a minute |
+| Punches of strangers, joints and network together | 114 of 130 found, 36 false strikes a minute |
+| The owner's fights | 59 of 60 found, 4 false strikes a minute |
+| The owner's drills | 38 of 39 found, 4 false strikes a minute |
+| People who wave, talk or weave and never punch | 19 false strikes a minute |
+| Time of detection | 120 ms before the arm is fully out (median) |
 | Straight, hook or uppercut, as named during play (limits fitted on some of the same punches) | 90 of 131 |
 | Head or body, from the fist alone (one person, eight clips) | 29 of 31 |
 
-The first two rows were measured with one network; the game averages three, trained on all recordings, which have not been scored on held-out people. False strikes on strangers come mostly from weaving and from hands coming back.
+Every person was held out of the training of the network that judged them. That was one network; the game averages three, trained on all recordings, which have not been scored on held-out people. False strikes on strangers are mostly the same hand winding up or coming back.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -354,10 +357,10 @@ The edge of the picture fills with red on the side a punch comes from, and arrow
 | Jab, cross | slipping to either side, or ducking |
 | Hook | ducking |
 | Uppercut | slipping to either side |
-| Straight or uppercut to the body | slipping, or guarding while crouched |
-| Hook to the body | guarding while crouched |
+| Straight or uppercut to the body | slipping, or crouching behind the guard |
+| Hook to the body | crouching behind the guard |
 
-A guard with both hands by your face stops every head punch for some stamina. Crouched behind it you cover the body as well, for more. Staying in a slip does not help, since the next punch is aimed at where you are now.
+Whenever your arms are not out you are in guard, which stops every head punch for some stamina. Opponents know, and go to the body. Crouched behind the guard you cover that as well, for more stamina. A guard that has taken too much breaks open. Staying in a slip does not help, since the next punch is aimed at where you are now.
 
 Make a punch miss and the next one you land within 900 ms hits half as hard again.
 

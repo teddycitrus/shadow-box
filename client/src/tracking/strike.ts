@@ -25,8 +25,8 @@ export const STRIKE = {
   /** The other hand making the same move (cosine, size ratio) is a guard going up or down. */
   pairCos: 0.8 as number,
   pairRatio: 0.55 as number,
-  /** No hand strikes twice within this time. */
-  refractoryMs: 170 as number,
+  /** No hand strikes twice within this time; the fastest double on record is 233 ms apart. */
+  refractoryMs: 220 as number,
   /** Longer than this without a frame and the stroke starts over. */
   maxGapMs: 260 as number,
   /**
@@ -36,7 +36,7 @@ export const STRIKE = {
    */
   netSure: 0.65 as number,
   netRearm: 0.35 as number,
-  netNone: 0.05 as number,
+  netNone: 0.15 as number,
   /** With the network at least this much in favour, a stroke needs only softShare of the travel and speed. */
   netLikely: 0.3 as number,
   softShare: 0.7 as number,

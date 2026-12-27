@@ -1,4 +1,5 @@
-"""First person arms: both forearms with taped gloves, from the elbow down, in the base rig's rest pose.
+"""First person arms: both arms with taped gloves, from just below the shoulder down, in one skin that bends at the
+elbow, in the base rig's rest pose.
 
 The skin is painted close to white; the game multiplies it with a skin tone. Texture and mesh go to the parts the owner
 sees: the back of the glove, the knuckles, the thumb and the top of the forearm."""
@@ -16,7 +17,7 @@ SKIN = {'seed': 5, 'base': {'middleage_caucasian_male': 1.0}, 'tone': '#f0e4da',
 
 
 def close_end(p, a, y):
-    """Caps the open elbow, so nobody looks into a hollow arm."""
+    """Caps the open end at the shoulder, so nobody looks into a hollow arm."""
     e = np.concatenate([p.t[:, [0, 1]], p.t[:, [1, 2]], p.t[:, [2, 0]]])
     uv = np.concatenate([p.uv[:, [0, 1]], p.uv[:, [1, 2]], p.uv[:, [2, 0]]])
     # Corners repeat along the texture seam, so match by place.
@@ -25,7 +26,7 @@ def close_end(p, a, y):
     _, inv, cnt = np.unique(key, axis=0, return_inverse=True, return_counts=True)
     rim = (cnt[inv.ravel()] == 1) & (((p.v[e].mean(1) - a) @ y) < 0.03)
     e, uv = e[rim], uv[rim]
-    c = p.v[np.unique(e)].mean(0) - y * 0.022
+    c = p.v[np.unique(e)].mean(0) - y * 0.03
     p.v = np.vstack([p.v, c])
     p.n = np.vstack([p.n, -y])
     k = len(p.v) - 1
@@ -41,30 +42,38 @@ def build(out, draft):
     base = {'id': 'arms', 'height': 1.80, 'macro': {'gender': 1.0, 'age': 0.5, 'muscle': 0.92, 'weight': 0.5, 'height': 0.6, 'proportions': 0.7},
             'targets': {'*-lowerarm-muscle-incr': 0.5}}
     h = fighter.human(base)
-    size, gsize = (1024, 1024) if draft else (1024, 2048)
+    size, gsize = (1024, 1024) if draft else (2048, 2048)
     full, _, _ = body.build_skin(h, {'glove': 0.05, 'boot': 0, 'waist': -9, 'hem': 9}, {'caucasian': 1.0})
-    a, b = h.head['lowerarm_l'], h.head['hand_l']
-    L = np.linalg.norm(b - a)
-    y = unit(b - a)
+    o, a, b = h.head['upperarm_l'], h.head['lowerarm_l'], h.head['hand_l']
+    L, U = np.linalg.norm(b - a), np.linalg.norm(a - o)
+    y, yu = unit(b - a), unit(a - o)
     q = h.v[:N_BODY]
-    t = (q - a) @ y
-    on = (h.weights[:N_BODY][:, [BI['lowerarm_l'], BI['hand_l'], BI['upperarm_l']]].sum(1) > 0.5) & (t > -0.05) & (t < L - 0.05)
+    # Length along the bent arm: below 0 on the upper arm, above on the forearm, changing over in the middle of the elbow.
+    fore, up = (q - a) @ y, (q - a) @ yu
+    m = smoothstep(fore + up, -0.05, 0.05)
+    t = up * (1 - m) + fore * m
+    top = -U * 0.86
+    on = (h.weights[:N_BODY][:, [BI['lowerarm_l'], BI['hand_l'], BI['upperarm_l']]].sum(1) > 0.5) & (t > top) & (t < L - 0.05)
     keep = on[full.t].all(1)
     h.used = np.zeros(len(h.q), bool)
     h.used[full.src[keep]] = True
     keep = h.used[full.src]
-    # Unroll the forearm: angle across, length up, the seam on the underside.
-    x = unit(np.cross(y, [0, 0, 1.0]))
-    z = np.cross(x, y)
-    if z[2] < 0:
-        x, z = -x, -z
-    e = q - a - np.outer(t, y)
-    ang = np.arctan2(e @ x, e @ z)
+
+    def around(axis):
+        x = unit(np.cross(axis, [0, 0, 1.0]))
+        z = np.cross(x, axis)
+        if z[2] < 0:
+            x, z = -x, -z
+        e = q - a - np.outer((q - a) @ axis, axis)
+        return e @ x, e @ z
+    # Unroll the arm: angle across, length up, the seam on the underside.
+    (xf, zf), (xu, zu) = around(y), around(yu)
+    ang = np.arctan2(xu * (1 - m) + xf * m, zu * (1 - m) + zf * m)
     u = ang[full.t]
     wrap = np.ptp(u, axis=1) > math.pi
     u = np.where(wrap[:, None] & (u < 0), u + 2 * math.pi, u)
     # Triangles that cross the seam are laid out past the right border strip.
-    uv = np.stack([0.02 + (u + math.pi) / (2 * math.pi) * 0.86, 0.01 + (t[full.t] + 0.06) / (L + 0.02) * 0.97], -1)
+    uv = np.stack([0.02 + (u + math.pi) / (2 * math.pi) * 0.86, 0.01 + (t[full.t] - top) / (L - top - 0.03) * 0.97], -1)
     S = skin.Surface(h)
     S.lay_out(uv, keep)
     full.uv = uv
@@ -75,11 +84,16 @@ def build(out, draft):
     arm = full.subset(keep, 'Arm', morphs=[])
     for tol in (0.0002, 0.0002):
         arm = glb.refine(arm, tol)
-    arm = close_end(arm, a, y)
+    arm = close_end(arm, o + yu * (U + top), yu)
+    # The elbow bends with the body's own weights; past it only the wrist matters.
+    bend = arm.w[:, BI['upperarm_l']] / np.maximum(1e-6, arm.w[:, BI['upperarm_l']] + arm.w[:, BI['lowerarm_l']] + arm.w[:, BI['hand_l']])
+    f = (arm.v - a) @ y
+    bump = smoothstep(f, L - 0.03, L + 0.01)
+    bend = np.where((arm.v - a) @ yu + f < -0.16, 1.0, np.where(f > 0.09, 0.0, bend))
     arm.w = np.zeros((len(arm.v), len(BONES)))
-    bump = smoothstep((arm.v - a) @ y, L - 0.03, L + 0.01)
     arm.w[:, BI['hand_l']] = bump
-    arm.w[:, BI['lowerarm_l']] = 1 - bump
+    arm.w[:, BI['upperarm_l']] = bend * (1 - bump)
+    arm.w[:, BI['lowerarm_l']] = (1 - bend) * (1 - bump)
     gd = {**GLOVE, 'cuff_scale': 0.95}
     gp, gm = cached(f'glove_arms_{gsize}', digest(('sdf.py', 'solid.py', 'gloves.py'), sorted(gd.items())), lambda: gloves.build(gd, gsize, 3600, 0.0052))
     parts = []
@@ -99,7 +113,7 @@ def build(out, draft):
     w.material('skin', paint.to_image('skin_base', paint.to_srgb(bimg), True), paint.to_image('skin_normal', nimg), paint.to_image('skin_orm', oimg))
     w.material('glove', paint.to_image('glove_base', np.concatenate([paint.to_srgb(gm[0][..., :3]), gm[0][..., 3:]], -1), True), paint.to_image('glove_normal', gm[1]), paint.to_image('glove_orm', gm[2]))
     w.material('kit', paint.to_image('kit_base', paint.to_srgb(KB), True), paint.to_image('kit_normal', KN), paint.to_image('kit_orm', KO), doubleSided=True)
-    w.skeleton(h.rig, ['lowerarm_l', 'hand_l', 'lowerarm_r', 'hand_r'])
+    w.skeleton(h.rig, ['upperarm_l', 'lowerarm_l', 'hand_l', 'upperarm_r', 'lowerarm_r', 'hand_r'])
     n = sum(w.mesh(p) for p in (glb.join('Arms', [arm, kit.mirror(arm)]), glb.join('Wraps', wraps), glb.join('Gloves', parts)))
     path = os.path.join(out, 'arms.glb')
     fighter.log(f'{path}: {n} triangles, {w.save(path) / 1e6:.2f} MB')

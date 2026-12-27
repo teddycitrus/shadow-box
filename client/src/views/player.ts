@@ -3,7 +3,7 @@ import { Cue, wordFor, Words } from '../ui/words.ts';
 import { defenseOf } from '../../../shared/hit.ts';
 import { ROSTER, type FighterId } from '../../../shared/roster.ts';
 import { RULES, punchKind } from '../../../shared/rules.ts';
-import { NEUTRAL, other, type Body, type LandEvent, type MatchEvent, type MatchSnapshot, type Punch, type Slot, type Target } from '../../../shared/types.ts';
+import { NEUTRAL, other, type Body, type Hand, type LandEvent, type MatchEvent, type MatchSnapshot, type Punch, type PunchType, type Slot, type Target } from '../../../shared/types.ts';
 import { sound } from '../audio/sound.ts';
 import type { MatchLink } from '../net/link.ts';
 import { LEVELS, type Level } from '../practice/styles.ts';
@@ -13,7 +13,7 @@ import type { Fighter3D } from '../scene/contracts.ts';
 import { RiggedFighter } from '../scene/fighter.ts';
 import { FirstPersonArms, Sparks } from '../scene/fp.ts';
 import { Stage } from '../scene/stage.ts';
-import { FACE_BELOW_EYE } from '../tracking/arms3d.ts';
+import { FACE_BELOW_EYE, type P3 } from '../tracking/arms3d.ts';
 import type { InputSource, Thrown } from '../tracking/input.ts';
 import type { SessionLog } from '../tracking/session.ts';
 import { callRound, commonEvent } from '../ui/announce.ts';
@@ -22,9 +22,9 @@ import { button, flag, go, h } from '../ui/dom.ts';
 import { Hud } from '../ui/hud.ts';
 import { markBeaten, Setup } from '../ui/setup.ts';
 import { WebcamBox } from '../ui/webcam.ts';
-import { aimAt } from './aim.ts';
+import { aimAt, type Aimed } from './aim.ts';
 
-const EYE = new THREE.Vector3(0, 1.6, 0.62);
+const EYE = new THREE.Vector3(0, 1.6, 0.54);
 const OPP_Z = -0.62;
 /** The gaze rests this far below the opponent's head, within these heights. */
 const GAZE = { below: 0.05, min: 1.18, max: 1.6 };
@@ -120,13 +120,25 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
   const centre = (at: Target) => foe!.zonePosition(`${at}-left`, new THREE.Vector3()).add(foe!.zonePosition(`${at}-right`, tmp)).multiplyScalar(0.5);
   const fighting = () => snap?.phase === 'round' && !snap.paused;
 
-  /** Finds what a tracked fist goes at, as it looks right now, and sends the glove there. */
+  /** What a tracked fist goes at, as the opponent looks right now; `spot` is set to that point. */
+  function find(fist: P3, type: PunchType, hand: Hand): Aimed | null {
+    if (!foe) return null;
+    const eye = stage.camera.position, head = centre('head').clone(), body = centre('body');
+    const a = aimAt({ x: eye.x + fist.x, y: eye.y + fist.y + arms.lift }, type, hand, { home, head, body, at: foeBody });
+    spot.set(a.point.x, a.point.y, a.target === 'head' ? head.z : body.z);
+    return a;
+  }
+
+  const glued: Record<Hand, { target: Target; from: THREE.Vector3 } | null> = { left: null, right: null };
+
+  /** The punch as the rules get it. The glove goes exactly there. */
   function measured(p: Thrown): Punch {
     const punch: Punch = { type: p.type, hand: p.hand, target: p.target };
-    if (!p.fist || !foe) return punch;
-    const eye = stage.camera.position, head = centre('head').clone(), body = centre('body');
-    const a = aimAt({ x: eye.x + p.fist.x, y: eye.y + p.fist.y + arms.lift }, p.type, p.hand, { home, head, body, at: foeBody });
-    arms.goFor(p.hand, spot.set(a.point.x, a.point.y, a.target === 'head' ? head.z : body.z));
+    const a = p.fist && find(p.fist, p.type, p.hand);
+    if (!a) return punch;
+    arms.settle(p.hand, p.type, spot);
+    // What is going to land stays on its spot while they move; a miss passes where they were.
+    glued[p.hand] = a.miss ? null : { target: a.target, from: spot.clone().sub(centre(a.target)) };
     return { ...punch, target: a.target, off: a.off };
   }
 
@@ -134,10 +146,18 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
     me = t.body;
     stage.head.x = t.body.x;
     stage.head.y = t.body.y;
-    if (t.arms) arms.setArms(t.arms, t.t);
+    if (t.arms) arms.setArms(t.arms, input.stance === 'orthodox' ? 'right' : 'left');
     else arms.setGuard(t.body.guard !== 'none');
-    link.body(t.body, t.t);
-    for (const hand of t.launched) arms.launch(hand);
+    // On the canvas only hands that are really up count as getting up.
+    const down = snap?.fighters[mySlot].status === 'down';
+    link.body(down && !t.handsUp ? { ...t.body, guard: 'none' } : t.body, t.t);
+    for (const l of t.launched) {
+      if (!t.arms) arms.launch(l.hand);
+      else if (l.fist && find(l.fist, 'jab', l.hand)) {
+        glued[l.hand] = null;
+        arms.throw(l.hand, l, spot);
+      }
+    }
     for (const p of t.punches) {
       const { at, speed } = p;
       const punch = measured(p);
@@ -273,7 +293,10 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
     if (ev.outcome === 'hit') {
       mine.hit(strength, ev.zone, ev.stagger);
       hud.marker(ev.zone, 'hit');
-    } else if (ev.outcome === 'block') hud.marker(ev.zone, 'block');
+    } else if (ev.outcome === 'block') {
+      hud.marker(ev.zone, 'block');
+      arms.absorb(Math.min(1, ev.damage / (MAX_DAMAGE * RULES.chipFraction)));
+    }
   }
 
   function finish(winner: Slot | null): void {
@@ -295,13 +318,27 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
     endPanel.classList.add('on');
   }
 
+  // Dev server only: lets scripted checks measure how the arms move.
+  if (import.meta.env.DEV) (globalThis as { __view?: () => object }).__view = () => {
+    const j = arms.joints, a = (v: THREE.Vector3) => v.toArray().map((x) => Math.round(x * 1e4) / 1e4);
+    return {
+      cam: a(stage.camera.position), step: stage.step.now, head: foe ? a(centre('head')) : null, home: a(home),
+      arms: j && Object.fromEntries((['left', 'right'] as const).map((h) => [h, { s: a(j[h].shoulder), e: a(j[h].elbow), w: a(j[h].wrist), g: a(arms.knuckles(h, new THREE.Vector3())) }])),
+    };
+  };
+
   let camNotice = initialNotice;
   let nextNoticeAt = 0;
   stage.onUpdate((dt) => {
     const now = performance.now();
     hud.tick();
     foe?.update(dt);
+    for (const h of ['left', 'right'] as const) {
+      const g = glued[h];
+      if (g && foe) arms.aim(h, spot.copy(centre(g.target)).add(g.from));
+    }
     arms.update(dt);
+    stage.step.goal = arms.stepIn(stage.step.now);
     sparks.update(dt);
     cue.update(now);
 
@@ -311,6 +348,7 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
       const c = mine.update(dt, my);
       stage.setCondition(c);
       arms.setCondition(c);
+      arms.setBroken(my.guardBroken);
       sound.setCondition(c);
     }
     if (them && live) {

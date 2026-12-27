@@ -41,6 +41,8 @@ export class Stage {
   readonly cameraBase = { position: new THREE.Vector3(0, 1.6, 0.62), target: new THREE.Vector3(0, 1.45, -0.62) };
   /** The player's real head offset in shoulder widths: x toward the player's own left, y down. */
   readonly head = { x: 0, y: 0 };
+  /** How far the player has stepped in behind a punch, and how far they want to, metres. */
+  readonly step = { now: 0, goal: 0, v: 0 };
   /** Speed of the world: 1 normally, near 0 in a hit-stop. Already in the dt that updaters get. */
   timeScale = 1;
   private readonly firstPerson: boolean;
@@ -76,6 +78,7 @@ export class Stage {
   private debt = 0;
 
   private right = new THREE.Vector3();
+  private ahead = new THREE.Vector3();
   private look = new THREE.Vector3();
   private turn = new THREE.Quaternion();
   private euler = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -321,6 +324,12 @@ export class Stage {
     cam.position.y = Math.max(0.12, cam.position.y + hy);
     this.look.copy(base.target).addScaledVector(this.right, hx * LOOK_FOLLOW.x);
     this.look.y += hy * LOOK_FOLLOW.y;
+
+    // In quickly with the punch, back out in time with the arm.
+    const st = this.step, w = Math.PI * 2 * (st.goal > st.now ? 4.5 : 2.2), e = Math.exp(-w * dt), d = st.now - st.goal, n = (st.v + w * d) * dt;
+    st.now = st.goal + (d + n) * e;
+    st.v = (st.v - w * n) * e;
+    cam.position.addScaledVector(this.ahead.subVectors(base.target, base.position).setY(0).normalize(), st.now);
 
     const lively = this.intensity * (this.calm ? 0.2 : 1);
     // Chest and shoulders lift the head a little with every breath, more when out of it.

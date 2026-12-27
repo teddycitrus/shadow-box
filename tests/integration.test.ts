@@ -70,6 +70,7 @@ const serverNow = () => performance.now() + offset;
 const mark = (c: Client) => c.log.length - 1;
 const punch = (p: Punch = UPPERCUT) => a.send({ t: 'punch', punch: p, at: serverNow() });
 const DAMAGE = 8.5;
+const CHIP = Math.round(DAMAGE * RULES.chipFraction * 10) / 10;
 const defend = (c: Client, guard: Body['guard']) => c.send({ t: 'body', b: encodeBody({ x: 0, y: 0, guard }), at: serverNow() });
 
 /** Throws uppercuts from A, pacing for stamina, until B is knocked down. */
@@ -141,9 +142,9 @@ test('two clients play a match to a KO over the websocket', async () => {
   since = mark(a);
   punch();
   land = await event(a, (e) => e.e === 'land', 2_000, since);
-  expect(land.ev).toMatchObject({ outcome: 'block', damage: 1.3 });
+  expect(land.ev).toMatchObject({ outcome: 'block', damage: CHIP });
   s = await stateAfter(a, land.i);
-  expect(s.fighters[1].hp).toBeCloseTo(RULES.maxHp - DAMAGE - 1.3);
+  expect(s.fighters[1].hp).toBeCloseTo(RULES.maxHp - DAMAGE - CHIP);
   expect(s.fighters[1].stamina).toBeLessThan(RULES.maxStamina);
 
   defend(b, 'none');

@@ -29,53 +29,64 @@ export class Spring {
   }
 }
 
-/** Fastest a real head moves, in shoulder widths per second. Turns key presses into a quick move. */
-const HEAD_SPEED = 13;
-/** Longest the last known speed is carried on, seconds. A little less than one camera frame. */
-const CARRY = 0.026;
+/** Fastest a real head moves, in shoulder widths per second. */
+const HEAD_SPEED = 7;
+/** How tightly the view follows, swings per second, and how much of the delay that costs is made up from the known speed. */
+const VIEW = { hz: 9.5, lead: 0.28, carry: 0.78, start: 0.6, stop: 0.95 };
+
+interface Axis {
+  /** Best guess at the last camera picture, its speed, and the last raw sample. */
+  est: number;
+  vel: number;
+  seen: number;
+  /** The view's own speed. */
+  v: number;
+}
 
 /**
- * Head position between camera frames. Large moves pass through untouched, tiny ones are treated as
- * tracking noise, and the last known speed carries the view until the next camera frame.
+ * Head position between camera pictures. Webcams deliver 15 to 30 a second, so the last known speed
+ * carries the view until the next one is due, however long that is on this camera, and the view
+ * moves there without a kink. Large moves count fully, tiny ones are treated as tracking noise.
  */
 export class HeadPredictor {
   x = 0;
   y = 0;
-  private est = { x: 0, y: 0 };
-  private vel = { x: 0, y: 0 };
-  private seen = { x: 0, y: 0 };
+  private a: Record<'x' | 'y', Axis> = { x: { est: 0, vel: 0, seen: 0, v: 0 }, y: { est: 0, vel: 0, seen: 0, v: 0 } };
   private at = 0;
+  /** Usual time between two pictures, seconds. */
+  private every = 0.04;
 
   /** `now` in seconds. Call once per rendered frame with the latest known head offset. */
   update(now: number, dt: number, x: number, y: number): void {
-    if (x !== this.seen.x || y !== this.seen.y) {
+    if (x !== this.a.x.seen || y !== this.a.y.seen) {
       const gap = Math.min(0.12, Math.max(1 / 90, now - this.at));
-      this.push('x', x, gap);
-      this.push('y', y, gap);
-      this.seen.x = x;
-      this.seen.y = y;
+      this.every += (gap - this.every) * 0.2;
+      this.sample(this.a.x, x, gap);
+      this.sample(this.a.y, y, gap);
       this.at = now;
     }
-    const since = now - this.at;
-    // Nothing new for a while: the head is still, or the player is lost.
-    const carry = since > 0.09 ? 0 : Math.min(since, CARRY);
-    const limit = HEAD_SPEED * dt;
+    const since = now - this.at, w = VIEW.hz * Math.PI * 2;
+    // The next picture is overdue: the head is still, or the player is lost.
+    const live = since > this.every * 1.5 ? Math.exp(-(since - this.every * 1.5) * 18) : 1;
     for (const k of ['x', 'y'] as const) {
-      if (since > 0.05) this.est[k] += (this.seen[k] - this.est[k]) * (1 - Math.exp(-dt * 12));
-      const want = this.est[k] + this.vel[k] * carry;
-      this[k] += Math.min(limit, Math.max(-limit, want - this[k]));
+      const a = this.a[k];
+      if (since > 0.05) a.est += (a.seen - a.est) * (1 - Math.exp(-dt * 12));
+      const goal = a.est + a.vel * live * (Math.min(since, this.every * VIEW.carry) + (VIEW.lead * 2) / w);
+      const d = this[k] - goal, e = Math.exp(-w * dt), n = (a.v + w * d) * dt;
+      this[k] = goal + (d + n) * e;
+      a.v = (a.v - w * n) * e;
     }
   }
 
-  private push(k: 'x' | 'y', z: number, gap: number): void {
-    const predicted = this.est[k] + this.vel[k] * Math.min(gap, CARRY);
-    const r = z - predicted;
-    const trust = 0.22 + 0.73 * Math.min(1, Math.max(0, (Math.abs(r) - 0.015) / 0.06));
-    this.est[k] = predicted + r * trust;
-    const v = (z - this.seen[k]) / gap;
-    // Believe a head that stops sooner than one that starts, or the view slides past where it stopped.
-    this.vel[k] += (Math.max(-HEAD_SPEED, Math.min(HEAD_SPEED, v)) - this.vel[k]) * (Math.abs(v) < Math.abs(this.vel[k]) ? 0.95 : 0.6);
-    if (Math.abs(this.vel[k]) < 0.7) this.vel[k] = 0;
+  private sample(a: Axis, z: number, gap: number): void {
+    const predicted = a.est + a.vel * Math.min(gap, 0.07);
+    const r = z - predicted, trust = Math.min(1, Math.max(0, (Math.abs(r) - 0.02) / 0.08));
+    a.est = predicted + r * (0.3 + 0.65 * trust);
+    // A head that stops is believed sooner than one that starts, or the view slides past it.
+    const v = Math.min(HEAD_SPEED, Math.max(-HEAD_SPEED, (z - a.seen) / gap));
+    a.vel += (v - a.vel) * (Math.abs(v) < Math.abs(a.vel) ? VIEW.stop : VIEW.start * (0.25 + 0.75 * trust));
+    if (Math.abs(a.vel) < 0.5) a.vel = 0;
+    a.seen = z;
   }
 }
 

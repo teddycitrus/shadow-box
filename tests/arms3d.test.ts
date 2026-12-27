@@ -39,7 +39,7 @@ function arm(side: 1 | -1, wrist: P3, lean: number): ArmAt {
   // The elbow hangs down and out.
   const pole = { x: side * 0.5, y: -1, z: 0.15 }, k = pole.x * u.x + pole.y * u.y + pole.z * u.z;
   const q = { x: pole.x - k * u.x, y: pole.y - k * u.y, z: pole.z - k * u.z }, m = Math.hypot(q.x, q.y, q.z);
-  return { wrist: { x: S.x + u.x * l, y: S.y + u.y * l, z: S.z + u.z * l }, elbow: { x: S.x + u.x * a + (q.x / m) * h, y: S.y + u.y * a + (q.y / m) * h, z: S.z + u.z * a + (q.z / m) * h } };
+  return { shoulder: S, wrist: { x: S.x + u.x * l, y: S.y + u.y * l, z: S.z + u.z * l }, elbow: { x: S.x + u.x * a + (q.x / m) * h, y: S.y + u.y * a + (q.y / m) * h, z: S.z + u.z * a + (q.z / m) * h } };
 }
 
 const off = (a: P3, b: P3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);

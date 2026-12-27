@@ -11,7 +11,8 @@ Shared decisions for detection, rules, fighters, animation, arenas and feel. Rea
 
 ## Aim
 
-- The gloves on screen are the player's fists, always. No recorded punch plays for a player with a camera.
+- Arms that are not used are in guard, on screen and in the rules. Only a thrown or clearly stretched arm leaves it, and then it follows the player. No recorded punch plays for a player with a camera.
+- An arm on screen has bones of fixed length and human joint limits, whatever the tracker says. The body steps in for what the arm cannot reach.
 - A fist hits what it goes at: high the head, low the body. Nothing else decides the target, and no marker is needed to explain it.
 - An opponent who stands still is always met, however wide the punch. One who has slipped or ducked is met where the head is now, not where it was.
 - Heights are measured against the player's own punches at the face, taken during the warm-up.
@@ -20,9 +21,9 @@ Shared decisions for detection, rules, fighters, animation, arenas and feel. Rea
 
 | Defense | Stops | Beaten by |
 | --- | --- | --- |
-| High guard | every head punch (15% chip, stamina cost) | body punches |
-| Crouched guard | every punch (15% chip, 1.6 times the stamina cost) | running out of stamina |
-| Low guard (bot fighters only) | every body punch (15% chip) | head punches |
+| High guard, held whenever no arm is out | every head punch (20% chip, stamina cost) | body punches, and punches timed with one's own |
+| Crouched guard | every punch (20% chip, 1.6 times the stamina cost) | running out of stamina |
+| Low guard (bot fighters only) | every body punch (20% chip) | head punches |
 | Duck | head jab, cross and hooks | uppercuts, body punches |
 | Slip left or right | jab, cross and uppercuts, head or body, from either hand | hooks |
 

@@ -1,11 +1,13 @@
 import { NEUTRAL, type Body, type Hand, type PunchType, type Stance, type Target } from '../../../shared/types.ts';
-import { ArmSolver, WARM_UP, type ArmAt, type P3 } from './arms3d.ts';
+import { ArmWatch, type ArmLook } from './arm-look.ts';
+import { ArmSolver, WARM_UP, type P3 } from './arms3d.ts';
 import { Calibrator, framingCheck, looksLikeGuard, type CalibrationStatus } from './calibration.ts';
 import type { BodyFrame } from './keypoints.ts';
 import { handFor, Namer, punchType } from './names.ts';
 import { PoseTracker, type TrackerHealth } from './pose.ts';
 import { BodyReader, measureStance, type Read, type Stance2D } from './reader.ts';
 import { SessionLog } from './session.ts';
+import type { Strike } from './strike.ts';
 
 export interface Thrown {
   type: PunchType;
@@ -20,22 +22,27 @@ export interface Thrown {
   target: Target;
 }
 
-/** The player's real arms on one camera frame. */
-export interface LiveArms {
-  at: Record<Hand, ArmAt>;
-  /** Wrist distance in front of the eyes in guard and at full reach, metres. */
-  reach: { rest: number; full: number };
+/** A hand that just left for a punch, before it has a name. */
+export interface Launched {
+  hand: Hand;
+  /** Travel so far in shoulder widths, toward the midline and up, and the speed in shoulder widths per second. */
+  dx: number;
+  dy: number;
+  speed: number;
+  /** Where the fist is, in metres from the eyes, for a tracked arm. */
+  fist: P3 | null;
 }
 
 export interface InputTick {
   /** Capture time of the frame this came from, in performance.now() milliseconds. */
   t: number;
   body: Body;
-  /** Hands that just started a strike, before the punch has a name. */
-  launched: Hand[];
+  launched: Launched[];
+  /** Hands really held up by the face; a body in guard only needs hands that are not out. */
+  handsUp: boolean;
   punches: Thrown[];
-  /** Null on the keyboard. */
-  arms: LiveArms | null;
+  /** What the player's arms do; null on the keyboard. */
+  arms: Record<Hand, ArmLook> | null;
 }
 
 export interface InputSource {
@@ -69,6 +76,7 @@ export class CameraInput implements InputSource {
   private reader: BodyReader | null = null;
   private namer = new Namer();
   private solver = new ArmSolver();
+  private watch = new ArmWatch();
   private last: Read | null = null;
   private healthAt = 0;
   /** Dev-only session recording, enabled with ?debug=1 on the Vite dev server. */
@@ -109,6 +117,7 @@ export class CameraInput implements InputSource {
     this.reader = null;
     this.last = null;
     this.solver = new ArmSolver();
+    this.watch = new ArmWatch();
   }
 
   private handle(f: BodyFrame | null): void {
@@ -119,7 +128,10 @@ export class CameraInput implements InputSource {
       // Test clips show no guard hold; take the first well framed picture instead.
       if (REPLAY && f && !framingCheck(f)) this.status = { stage: 'done', stance: measureStance([f]) };
       if (this.status.stage === 'done') this.begin(this.status.stance);
-      if (f) this.onTick({ t: f.t, body: { ...NEUTRAL, guard: looksLikeGuard(f) ? 'high' : 'none' }, launched: [], punches: [], arms: this.arms(f) });
+      if (f) {
+        const up = looksLikeGuard(f);
+        this.onTick({ t: f.t, body: { ...NEUTRAL, guard: up ? 'high' : 'none' }, handsUp: up, launched: [], punches: [], arms: this.arms(f, []) });
+      }
       return;
     }
     // Losing the player for a moment keeps the last known position; nothing new can be said.
@@ -127,13 +139,16 @@ export class CameraInput implements InputSource {
     const r = this.reader.update(f);
     this.last = r;
     for (const s of r.strikes) this.solver.threw(s.t);
-    const arms = this.arms(f);
+    const arms = this.arms(f, r.strikes);
+    // A hand that is not out is home, and the gloves on screen are up: so is the guard.
+    const guard = !this.watch.home(f.t) ? 'none' : r.crouched ? 'full' : 'high';
+    const launched = r.strikes.map((s): Launched => ({ hand: s.hand, dx: s.dx, dy: s.dy, speed: s.speed, fist: this.solver.peek(s.hand, s.startT) }));
     const punches = this.namer.update(f, r.strikes, this.reader.strikes.scale).map(({ strike, kind }): Thrown => ({
       type: punchType(kind, strike.hand, this.stance), hand: strike.hand, target: 'head', at: strike.t, speed: strike.speed,
       fist: this.solver.fist(strike.hand, strike.startT),
     }));
     for (const p of punches) this.log?.mark(f.t, 'punch', p);
-    this.onTick({ t: f.t, body: r.body, launched: r.strikes.map((s) => s.hand), punches, arms });
+    this.onTick({ t: f.t, body: { ...r.body, guard }, handsUp: r.body.guard !== 'none', launched, punches, arms });
     const h = this.log && f.t > this.healthAt ? this.health : null;
     if (h) {
       this.healthAt = f.t + 2_000;
@@ -141,8 +156,8 @@ export class CameraInput implements InputSource {
     }
   }
 
-  private arms(f: BodyFrame): LiveArms {
-    return { at: this.solver.update(f), reach: this.solver.reach };
+  private arms(f: BodyFrame, strikes: Strike[]): Record<Hand, ArmLook> {
+    return this.watch.update(f.t, this.solver.update(f), this.solver.reach, strikes);
   }
 
   private begin(stance: Stance2D): void {
@@ -217,7 +232,7 @@ export class KeyInput implements InputSource {
     this.queue = [];
     this.onTick({
       t: performance.now(), body: { x: this.x, y: this.y, guard: !h.has('Space') ? 'none' : this.low ? 'full' : 'high' },
-      launched: punches.map((p) => p.hand), punches, arms: null,
+      handsUp: h.has('Space'), launched: punches.map((p): Launched => ({ hand: p.hand, dx: 0, dy: 0, speed: p.speed, fist: null })), punches, arms: null,
     });
   }
 }

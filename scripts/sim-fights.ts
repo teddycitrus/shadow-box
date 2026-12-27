@@ -13,10 +13,13 @@ export interface Human {
   /** Punches per second while the target is open, and chance to look before punching. */
   rate: number;
   reads: number;
-  /** Chance to dodge the right way in time, or else to block. */
+  /** Chance to dodge the right way in time, or else to crouch behind the guard. */
   dodge: number;
   guard: number;
 }
+
+/** From seeing a punch until both hands count as home again (tracking/arm-look.ts). */
+const ARM_OUT_MS = 360;
 
 export const HUMANS: Human[] = [
   { name: 'flails', rate: 2.2, reads: 0.1, dodge: 0.08, guard: 0.1 },
@@ -39,7 +42,7 @@ export function fight(id: FighterId, level: Level, man: Human, seed: number) {
   const bot = new Bot(m, 1, id, level, rnd);
   // Assigned in a callback, which the compiler cannot follow.
   let w = null as (Windup & { lands: number; plan: 'dodge' | 'guard' | 'none' }) | null;
-  let next = 0;
+  let next = 0, out = -Infinity;
   const stat = { thrown: 0, landed: 0, taken: 0, thrownAt: 0, dodged: 0, downs: [0, 0] };
   bot.onWindup = (x) => {
     const r = rnd();
@@ -51,7 +54,9 @@ export function fight(id: FighterId, level: Level, man: Human, seed: number) {
   for (; t < 400_000 && !m.ended; t += 16) {
     m.tick(t);
     bot.update(t);
-    let me: Body = { ...NEUTRAL };
+    // Hands that are not out are home, and home is a guard.
+    const home = t - out > ARM_OUT_MS ? ('high' as const) : ('none' as const);
+    let me: Body = { ...NEUTRAL, guard: home };
     if (m.fighters[0].status === 'down') me.guard = rnd() < 0.98 ? 'high' : 'none';
     else if (w) {
       const left = w.lands - t;
@@ -59,8 +64,8 @@ export function fight(id: FighterId, level: Level, man: Human, seed: number) {
       else if (left < 260 && w.plan === 'dodge') {
         const k = Math.min(1, (260 - left) / 180);
         const hook = w.punch.type.endsWith('Hook'), body = w.punch.target === 'body';
-        me = hook && body ? { x: 0, y: 0.5, guard: 'full' } : { x: hook ? 0 : 0.7 * k, y: hook ? 0.7 * k : 0, guard: 'none' };
-      } else if (left < 200 && w.plan === 'guard') me.guard = w.punch.target === 'body' && rnd() < man.reads ? 'full' : 'high';
+        me = hook && body ? { x: 0, y: 0.5, guard: 'full' } : { x: hook ? 0 : 0.7 * k, y: hook ? 0.7 * k : 0, guard: home };
+      } else if (left < 200 && w.plan === 'guard' && home === 'high') me.guard = w.punch.target === 'body' && rnd() < man.reads ? 'full' : 'high';
     }
     m.setBody(0, me, t, t);
     if (m.phase === 'round' && t >= next && (!w || w.lands - t > 350)) {
@@ -68,7 +73,10 @@ export function fight(id: FighterId, level: Level, man: Human, seed: number) {
       const p: Punch = { type, hand: type === 'jab' || type.startsWith('left') ? 'left' : 'right', target: rnd() < 0.75 ? 'head' : 'body' };
       const foe = m.bodyOf(1);
       if (rnd() < man.reads && covers(foe.guard, p)) p.target = p.target === 'head' ? 'body' : 'head';
-      if (!(rnd() < man.reads && evades(p, NEUTRAL, foe))) m.punch(0, p, t, t);
+      if (!(rnd() < man.reads && evades(p, NEUTRAL, foe))) {
+        m.punch(0, p, t, t);
+        out = t;
+      }
       next = t + (1000 / man.rate) * (0.6 + rnd() * 0.8);
     }
     for (const e of m.drain()) {
@@ -92,9 +100,9 @@ if (process.argv[1]?.replace(/\\/g, '/').endsWith('sim-fights.ts')) {
     const row = FIGHTER_IDS.map((id, k) => {
       const f = Array.from({ length: n }, (_, i) => fight(id, level, man, 1000 * k + i));
       const avg = (g: (x: (typeof f)[number]) => number) => f.reduce((s, x) => s + g(x), 0) / n;
-      return `${id.slice(0, 7).padEnd(7)} ${String(Math.round(100 * avg((x) => (x.winner === 0 ? 1 : 0)))).padStart(3)}% ${avg((x) => x.secs).toFixed(0).padStart(3)}s ${avg((x) => x.landed / x.thrown * 100).toFixed(0)}%`;
+      return `${id.slice(0, 7).padEnd(7)} ${String(Math.round(100 * avg((x) => (x.winner === 0 ? 1 : 0)))).padStart(3)}% ${avg((x) => x.secs).toFixed(0).padStart(3)}s ${avg((x) => x.landed / x.thrown * 100).toFixed(0)}/${avg((x) => x.taken / Math.max(1, x.thrownAt) * 100).toFixed(0)}`;
     });
     console.log(`${man.name.padEnd(7)} ${level.padEnd(6)} ${row.join(' | ')}`);
   }
-  console.log('win rate, fight length, share of own punches that land clean', RULES.roundMs / 1000, 's rounds');
+  console.log('win rate, fight length, clean punches landed / taken in percent', RULES.roundMs / 1000, 's rounds');
 }

@@ -14,7 +14,7 @@ export const RULES = {
   counterMultiplier: 1.5,
   gassedDamageMultiplier: 0.6,
   /** A blocked punch still takes this fraction of its damage off HP. */
-  chipFraction: 0.15,
+  chipFraction: 0.2,
   staggerMinDamage: 8,
   staggerMs: 900,
 
@@ -40,8 +40,8 @@ export const RULES = {
   maxStamina: 100,
   punchCost: { jab: 2, cross: 4, hook: 5, uppercut: 6 } as Record<PunchKind, number>,
   /** Blocking costs this much stamina plus blockStaminaPerDamage per point of the punch's damage. */
-  blockCost: 1.5,
-  blockStaminaPerDamage: 0.6,
+  blockCost: 2,
+  blockStaminaPerDamage: 1.3,
   /** Covering head and body at once tires this much faster. */
   fullGuardCost: 1.6,
   /** A clean body punch takes this much stamina per point of damage. */
