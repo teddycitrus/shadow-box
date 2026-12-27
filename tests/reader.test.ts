@@ -25,6 +25,26 @@ describe('calibration', () => {
     expect(s.stage).toBe('done');
     if (s.stage === 'done') expect(s.stance.sw).toBeCloseTo(0.25, 1);
   });
+
+  it('forgives a bad picture now and then, on which a hand jumps or the player is lost', () => {
+    const c = new Calibrator();
+    let done = 0;
+    for (let i = 0; i < 90 && !done; i++) {
+      const bad = i % 6 === 5;
+      const s = c.update(bad ? (i % 12 === 5 ? null : frame(i * DT, { throws: [{ hand: 'left', kind: 'hook', at: i * DT - 60, ms: 100 }] })) : frame(i * DT, {}, 0.03));
+      if (s.stage === 'done') done = i * DT;
+    }
+    expect(done).toBeGreaterThan(1_000);
+    expect(done).toBeLessThan(1_700);
+  });
+
+  it('is not talked into it by somebody who keeps moving', () => {
+    const c = new Calibrator();
+    for (let i = 0; i < 300; i++) {
+      const at = Math.floor(i / 8) * 8 * DT;
+      expect(c.update(frame(i * DT, { x: Math.sin(i / 5), throws: [{ hand: i % 16 < 8 ? 'left' : 'right', kind: 'hook', at, ms: 110 }] })).stage).not.toBe('done');
+    }
+  });
 });
 
 describe('head movement', () => {
