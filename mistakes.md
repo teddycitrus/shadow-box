@@ -11,11 +11,24 @@ Read this before designing a feature or changing a threshold. Add an entry whene
 - **Tuning smoothing on time-warped clips only.** A smoothing change that scored better on sped-up replays scored clearly worse on the real teach session. Rule: simulated speed is a hint, real recordings decide.
 - **Requiring the hand to settle for 350 ms after a punch.** It swallowed every quick second punch until the return logic was reworked.
 
+- **Rules tuned on one player.** The stroke detector found 59 of 60 punches in the owner's recordings and looked finished. On seven strangers it found 65%, with 23 false strikes a minute. Rule: never call detection done on data from one person or one camera; hold out whole people.
+- **Joints alone for punches at the lens.** From a tight guard the wrist moves 0.2 to 0.4 shoulder widths on screen while the fist doubles in size, and the shoulder width collapses to a third as the body turns. Rule: look at the picture around the player as well, and never rescale by the shoulder width of the current frame.
+- **More threads for the pose model.** Four were no faster than two on the Core Ultra 7 (13.7 against 13.9 ms) and took cores from the game. The float model was 2.5 times slower than int8 with no visible gain.
+- **Loading the threaded runtime in a module worker as it comes.** Its loader starts threads from what it thinks is its own address, which there is the worker module. It has to be told (see `pose-worker.ts`).
+- **Posting every camera frame to the worker.** When the machine was busy the frames queued up and tracking ran 1.6 s behind. Rule: one frame in flight, and the newest one waits.
+- **A personal teaching step.** Three minutes of drills before the first fight, and its examples then rejected real punches. Naming from the path alone gets 85% right on people it never saw. Rule: no setup beyond standing in guard for a second.
+- **Slip and duck as thresholds on a drifting neutral position.** Slips were ignored for 300 ms after any hand movement, because punching moves the head too. Rule: compare the head with where it was when the punch was aimed; nothing else matters.
+- **Long jobs on a page of the dev server.** Any edit to an imported file reloads the page and starts the job over. Rule: bundle the page first and run the bundle.
+- **Letting a refused download count.** Five test clips came from retrying after the site had answered 403. They were removed. Rule: when a site says no, leave the clip out.
+
 ## Aiming and rules
 
 - **Head or body from fist height.** It depends on camera height and arm length, so the same punch flipped between targets.
 - **Punches that fail silently.** Punches rejected for exhaustion, thrown at a protected opponent, or dodged showed nothing on screen, so they felt like random misses. Rule: every thrown punch shows what happened to it and why.
 - **Draining stamina while guarding.** Camera players rest at guard, so they ended up exhausted for good.
+- **Damage numbers from before punches were detected.** With nearly every punch counted, a fight lasted five seconds. Rule: rerun `scripts/sim-fights.ts` after any change to damage, stamina or bots.
+- **Body hooks nobody could stop.** The simulation showed that a hook to the body could be neither dodged nor blocked. Rule: every punch needs an answer the player can do with their body; crouching behind the guard now covers both levels.
+- **A resting stance that looks like a guard.** Some fighters stood with their gloves at the face while the rules said open. Rule: what the rules call open has to look open from the player's eye.
 
 ## Animation
 
@@ -28,6 +41,9 @@ Read this before designing a feature or changing a threshold. Add an entry whene
 - **Pulling the glove onto the target with a weight that reaches 1 before impact.** The miss fell from 1 cm to 0.6 cm, but the glove arrived early and crept: 1.3 m/s at contact instead of 10. Rule: shift the whole path by what is missing at impact.
 - **Planning feet by the ankle.** When the angle of the foot blended differently from its position, the toes went 0.8 cm through the floor. Rule: plan the ball of the foot, derive the ankle.
 - **Driving a held pose from the global clock.** Entering a held duck jumped up to 30 cm to wherever the sway happened to be. Rule: a hold starts its own clock at zero.
+- **A textbook stance with the gloves at the cheeks.** From the player's eye it covered up to 69% of the face, while the "closed" guard covered 55%, so nobody could tell open from guarding. Rule: gloves in front of the face mean a guard and nothing else. Idle, tired, hurt and wind-ups keep them under the chin, and tests measure both through the player's camera.
+- **Gloves placed by joint angles alone.** Longer arms or a lower head opened a gap of several centimetres in a guard that was closed on the body it was drawn on. Rule: gloves near the face are placed relative to the face and to the line of sight.
+- **Selling a body punch with a deep dip.** Wind-ups dropped the head by up to 41 cm and moved it 41 cm sideways, which read as a duck or a slip the rules did not know about. Rule: head within 0.2 m of the stance while punching; shoulder, hip, elbow and glove show the punch.
 
 ## Arenas
 
