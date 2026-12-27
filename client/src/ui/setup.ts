@@ -1,6 +1,7 @@
 import { FIGHTER_IDS, ROSTER, type FighterId } from '../../../shared/roster.ts';
 import type { LobbyPlayer, Slot, Stance } from '../../../shared/types.ts';
 import type { Level } from '../practice/styles.ts';
+import { WARM_UP } from '../tracking/arms3d.ts';
 import { KEY_HELP, type InputSource } from '../tracking/input.ts';
 import { button, go, h, setText, setWidth } from './dom.ts';
 
@@ -92,6 +93,8 @@ export class Setup {
   private fighter: FighterId;
   private ready = false;
   private was: boolean | null = null;
+  /** Set once by hand or by finishing the warm-up, so stepping back to the laptop is never needed. */
+  private auto = true;
 
   constructor(private input: InputSource, private opts: SetupOptions) {
     const saved = localStorage.getItem('shadowbox:fighter') as FighterId;
@@ -118,6 +121,7 @@ export class Setup {
       }),
       h('div', { class: 'row' }, stanceBtn, camera ? button('Recalibrate', () => {
         input.recalibrate();
+        this.auto = true;
         this.setReady(false);
       }) : null),
       h('div', { class: 'row ready-row' }, this.readyBtn),
@@ -163,16 +167,25 @@ export class Setup {
   /** Call every frame: follows the calibration and enables Ready. */
   update(): void {
     const { input } = this;
-    const good = input.calibrated;
+    const seen = input.calibrated, left = input.warmUp;
+    const good = seen && left === 0;
     const s = input.status;
+    // The opponent has to be in full view to be punched at.
+    this.root.classList.toggle('warm', seen && !good);
+    document.body.classList.toggle('warming', seen && !good);
     if (input.kind === 'keys') setText(this.status, 'Keyboard mode');
-    else if (good) setText(this.status, 'Tracking you. Throw a few punches.');
+    else if (good) setText(this.status, 'Set');
+    else if (seen) setText(this.status, `Punch at the face: ${left} to go`);
     else if (s && 'message' in s) setText(this.status, s.message);
-    setWidth(this.fill, `${good ? 100 : s?.stage === 'hold' ? Math.round(s.progress * 100) : 0}%`);
+    setWidth(this.fill, `${good ? 100 : seen ? Math.round((1 - left / WARM_UP) * 100) : s?.stage === 'hold' ? Math.round(s.progress * 100) : 0}%`);
     this.readyBtn.toggleAttribute('disabled', !good);
     if (good === this.was) return;
     this.was = good;
     if (!good) this.ready = false;
+    else if (input.kind === 'camera' && this.auto) {
+      this.auto = false;
+      this.ready = true;
+    }
     this.send();
   }
 }

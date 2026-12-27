@@ -11,10 +11,10 @@ import type { Fighter3D } from '../scene/contracts.ts';
 import { RiggedFighter } from '../scene/fighter.ts';
 import { Sparks } from '../scene/fp.ts';
 import { Stage } from '../scene/stage.ts';
-import { commonEvent } from '../ui/announce.ts';
+import { callRound, commonEvent } from '../ui/announce.ts';
 import { h } from '../ui/dom.ts';
 import { Hud } from '../ui/hud.ts';
-import { wordFor, Words } from '../ui/reticle.ts';
+import { wordFor, Words } from '../ui/words.ts';
 import { CameraDirector } from './cameras.ts';
 
 /** Half the distance between the fighters. */
@@ -104,6 +104,7 @@ export function startSpectator(app: HTMLElement, link: MatchLink, opts: Spectato
       }
       snap = s;
       hud.setState(s);
+      if (!opts.demo) callRound(s, hud);
       document.body.classList.toggle('fighting', s.phase !== 'lobby');
     },
     body(slot, b) {

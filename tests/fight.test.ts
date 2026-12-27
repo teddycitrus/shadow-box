@@ -33,11 +33,16 @@ describe('a camera player in a practice fight', () => {
     link.handlers.event = (e) => void events.push(e);
     link.handlers.state = (s) => void (snap = s);
     const named: string[] = [];
+    const { aimAt } = await import('../client/src/views/aim.ts');
+    const { FACE_BELOW_EYE } = await import('../client/src/tracking/arms3d.ts');
+    // An opponent of average height who stands still.
+    const home = { x: 0, y: 1.5 }, foe = { home, head: home, body: { x: 0, y: 1.15 }, at: { x: 0, y: 0, guard: 'none' as const } };
     input.onTick = (t) => {
       link.body(t.body, t.t);
-      for (const { at, speed: _, ...p } of t.punches) {
-        named.push(`${p.type} ${p.target}`);
-        link.punch(p, at);
+      for (const { type, hand, at, fist } of t.punches) {
+        const { target, off } = aimAt({ x: fist!.x, y: home.y + fist!.y + FACE_BELOW_EYE }, type, hand, foe);
+        named.push(`${type} ${target}`);
+        link.punch({ type, hand, target, off }, at);
       }
     };
     const step = (p: Pose = {}) => {
@@ -50,16 +55,17 @@ describe('a camera player in a practice fight', () => {
     link.ready(true, true, 'orthodox', 'ortega');
     while ((snap as MatchSnapshot | null)?.phase !== 'round') step();
 
-    const plan: [Throw['kind'], Throw['hand'], number][] = [
-      ['straight', 'left', 0], ['straight', 'right', 0], ['hook', 'left', 0], ['hook', 'right', 0], ['uppercut', 'left', 0], ['uppercut', 'right', 0],
-      ['straight', 'left', 0.6], ['straight', 'right', 0.6],
+    // The first three, at the face, set the height everything after them is compared with.
+    const plan: [Throw['kind'], Throw['hand'], boolean][] = [
+      ['straight', 'left', false], ['straight', 'right', false], ['hook', 'left', false], ['hook', 'right', false], ['uppercut', 'left', false], ['uppercut', 'right', false],
+      ['straight', 'left', true], ['straight', 'right', true],
     ];
-    for (const [kind, hand, y] of plan) for (const ms of [90, 130, 180]) {
-      for (let i = 0; i < 8; i++) step({ y });
+    for (const [kind, hand, low] of plan) for (const ms of [90, 130, 180]) {
+      for (let i = 0; i < 8; i++) step();
       const at = performance.now();
-      for (let i = 0; i < 16; i++) step({ y, throws: [{ hand, kind, at, ms }] });
+      for (let i = 0; i < 16; i++) step({ throws: [{ hand, kind, at, ms, low }] });
     }
-    const want = plan.flatMap(([kind, hand, y]) => Array(3).fill(`${kind === 'straight' ? (hand === 'left' ? 'jab' : 'cross') : `${hand}${kind === 'hook' ? 'Hook' : 'Uppercut'}`} ${y ? 'body' : 'head'}`));
+    const want = plan.flatMap(([kind, hand, low]) => Array(3).fill(`${kind === 'straight' ? (hand === 'left' ? 'jab' : 'cross') : `${hand}${kind === 'hook' ? 'Hook' : 'Uppercut'}`} ${low ? 'body' : 'head'}`));
     expect(named).toEqual(want);
     const mine = events.filter((e): e is LandEvent => e.e === 'land' && e.attacker === 0);
     const thrown = events.filter((e) => e.e === 'throw' && e.slot === 0).length;

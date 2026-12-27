@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { answer, Cue, Reticle, wordFor, Words, type Answer } from '../ui/reticle.ts';
+import { Cue, wordFor, Words } from '../ui/words.ts';
 import { defenseOf } from '../../../shared/hit.ts';
 import { ROSTER, type FighterId } from '../../../shared/roster.ts';
 import { RULES, punchKind } from '../../../shared/rules.ts';
-import { NEUTRAL, other, type Body, type LandEvent, type MatchEvent, type MatchSnapshot, type Slot, type Target } from '../../../shared/types.ts';
+import { NEUTRAL, other, type Body, type LandEvent, type MatchEvent, type MatchSnapshot, type Punch, type Slot, type Target } from '../../../shared/types.ts';
 import { sound } from '../audio/sound.ts';
 import type { MatchLink } from '../net/link.ts';
 import { LEVELS, type Level } from '../practice/styles.ts';
@@ -13,14 +13,16 @@ import type { Fighter3D } from '../scene/contracts.ts';
 import { RiggedFighter } from '../scene/fighter.ts';
 import { FirstPersonArms, Sparks } from '../scene/fp.ts';
 import { Stage } from '../scene/stage.ts';
-import type { InputSource } from '../tracking/input.ts';
+import { FACE_BELOW_EYE } from '../tracking/arms3d.ts';
+import type { InputSource, Thrown } from '../tracking/input.ts';
 import type { SessionLog } from '../tracking/session.ts';
-import { commonEvent } from '../ui/announce.ts';
+import { callRound, commonEvent } from '../ui/announce.ts';
 import { initialNotice, noticeCopy, noticeDebug, noticeIssue, stepNotice } from '../ui/camera-notice.ts';
 import { button, flag, go, h } from '../ui/dom.ts';
 import { Hud } from '../ui/hud.ts';
 import { markBeaten, Setup } from '../ui/setup.ts';
 import { WebcamBox } from '../ui/webcam.ts';
+import { aimAt } from './aim.ts';
 
 const EYE = new THREE.Vector3(0, 1.6, 0.62);
 const OPP_Z = -0.62;
@@ -51,10 +53,9 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
   app.append(host);
   const stage = new Stage(host, { arena: opts.arena ?? (opts.practice ? 'gym' : 'grand'), firstPerson: true });
   const hud = new Hud(names());
-  const reticle = new Reticle();
   const words = new Words();
   const cue = new Cue(LEVELS[opts.level ?? 'normal'].lock, opts.level !== 'hard');
-  app.append(hud.root, reticle.root, words.root, cue.root);
+  app.append(hud.root, words.root, cue.root);
 
   let foe: Fighter3D | null = null;
   let loading: FighterId | null = null;
@@ -106,35 +107,44 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
 
   let snap: MatchSnapshot | null = null;
   let me: Body = NEUTRAL;
-  let aim: Target = 'head';
   let foeBody: Body = NEUTRAL;
-  let ans: Answer = 'open';
   let downK = 0;
   /** Height the player looks at; follows how tall the opponent stands, not every duck. */
   let gaze = 1.45;
+  /** Where the opponent's head is when they stand still. */
+  const home = new THREE.Vector3(0, 1.5, OPP_Z);
   let lastSent = '';
   const mine = new ConditionTracker(), theirs = new ConditionTracker();
   const spot = new THREE.Vector3(), tmp = new THREE.Vector3();
-  /** Middle of the opponent's head or body, where the marker sits. */
+  /** Middle of the opponent's head or body. */
   const centre = (at: Target) => foe!.zonePosition(`${at}-left`, new THREE.Vector3()).add(foe!.zonePosition(`${at}-right`, tmp)).multiplyScalar(0.5);
   const fighting = () => snap?.phase === 'round' && !snap.paused;
 
+  /** Finds what a tracked fist goes at, as it looks right now, and sends the glove there. */
+  function measured(p: Thrown): Punch {
+    const punch: Punch = { type: p.type, hand: p.hand, target: p.target };
+    if (!p.fist || !foe) return punch;
+    const eye = stage.camera.position, head = centre('head').clone(), body = centre('body');
+    const a = aimAt({ x: eye.x + p.fist.x, y: eye.y + p.fist.y + arms.lift }, p.type, p.hand, { home, head, body, at: foeBody });
+    arms.goFor(p.hand, spot.set(a.point.x, a.point.y, a.target === 'head' ? head.z : body.z));
+    return { ...punch, target: a.target, off: a.off };
+  }
+
   input.onTick = (t) => {
     me = t.body;
-    aim = t.aim;
     stage.head.x = t.body.x;
     stage.head.y = t.body.y;
-    arms.setHands(t.hands);
-    arms.setGuard(t.body.guard !== 'none');
+    if (t.arms) arms.setArms(t.arms, t.t);
+    else arms.setGuard(t.body.guard !== 'none');
     link.body(t.body, t.t);
     for (const hand of t.launched) arms.launch(hand);
     for (const p of t.punches) {
-      const { at, speed, ...punch } = p;
-      const ms = Math.max(40, at + RULES.travelMs[punchKind(p.type)] - performance.now());
-      arms.punch(punch, ms, foe ? centre(p.target) : undefined);
+      const { at, speed } = p;
+      const punch = measured(p);
+      if (!t.arms) arms.punch(punch, Math.max(40, at + RULES.travelMs[punchKind(p.type)] - performance.now()), foe ? centre(p.target) : undefined);
       sound.breathOut(Math.min(1, speed / 18));
       if (fighting()) link.punch(punch, at);
-      lastSent = `${p.type} ${p.target} speed ${speed.toFixed(1)}, seen ${(performance.now() - at).toFixed(0)} ms ago`;
+      lastSent = `${p.type} ${punch.target}${punch.off?.x || punch.off?.y ? ' at the old spot' : ''} speed ${speed.toFixed(1)}, seen ${(performance.now() - at).toFixed(0)} ms ago`;
     }
   };
 
@@ -148,6 +158,7 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
       const first = !snap || snap.phase === 'lobby' || snap.phase === 'ended';
       snap = s;
       hud.setState(s);
+      callRound(s, hud);
       const my = s.fighters[mySlot];
       const live = s.phase !== 'lobby' && s.phase !== 'ended';
       document.body.classList.toggle('fighting', s.phase !== 'lobby');
@@ -233,7 +244,8 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
     const at = foe ? foe.zonePosition(ev.zone, tmp) : tmp.set(0, 1.5, OPP_Z);
     const word = wordFor(ev, true);
     if (word) words.say(word.text, word.kind, at, stage.camera);
-    arms.contact(ev.outcome);
+    if (input.kind === 'camera' && ev.outcome !== 'dodge' && ev.outcome !== 'whiff') arms.knuckles(ev.punch.hand, at);
+    arms.contact(ev.outcome, ev.punch.hand);
     const pan = ev.zone.endsWith('left') ? 0.25 : -0.25;
     sound.hit({ kind: punchKind(ev.punch.type), target: ev.punch.target, strength: ev.outcome === 'block' ? 0.35 : strength, outcome: ev.outcome, pan, taken: false });
     if (ev.outcome === 'hit' || ev.outcome === 'block') {
@@ -314,14 +326,11 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
     if (foe && them?.status !== 'down') {
       const want = Math.min(GAZE.max, Math.max(GAZE.min, centre('head').y - GAZE.below));
       gaze += (want - gaze) * (1 - Math.exp(-dt / (live ? 2.5 : 0.4)));
+      if (Math.abs(foeBody.x) < 0.15 && foeBody.y < 0.12) home.lerp(centre('head'), 1 - Math.exp(-dt / (live ? 0.8 : 0.3)));
+      arms.lift = home.y - EYE.y + FACE_BELOW_EYE;
     }
     stage.cameraBase.target.set(0, gaze + downK * (2.85 - gaze), OPP_Z);
     arms.object.visible = downK < 0.5;
-
-    if (foe) {
-      ans = answer(aim, foeBody);
-      reticle.update(!!fighting() && my?.status === 'up' && them?.status === 'up', aim, ans, centre(aim), stage.camera, dt);
-    }
 
     if (input.kind === 'camera') {
       webcam.draw(input.frame, input.video, input.calibrated);
@@ -336,7 +345,7 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
     }
     if (!live || snap?.phase === 'ended') setup.update();
     if (debug) debug.textContent = [
-      `input: ${input.stats}`, `aim ${aim} (${ans})  me ${me.x.toFixed(2)} ${me.y.toFixed(2)} ${me.guard}  them ${foeBody.x.toFixed(2)} ${foeBody.y.toFixed(2)} ${foeBody.guard}`,
+      `input: ${input.stats}`, `me ${me.x.toFixed(2)} ${me.y.toFixed(2)} ${me.guard}  them ${foeBody.x.toFixed(2)} ${foeBody.y.toFixed(2)} ${foeBody.guard}`,
       `last: ${lastSent || '-'}`, noticeDebug(camNotice),
       snap ? `${snap.phase} ${snap.round}  hp ${snap.fighters.map((f) => f.hp).join('/')}  stamina ${snap.fighters.map((f) => f.stamina.toFixed(0)).join('/')}` : '',
     ].join('\n');

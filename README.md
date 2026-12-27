@@ -43,6 +43,7 @@
       <a href="#architecture">Architecture</a>
       <ul>
         <li><a href="#seeing-punches">Seeing Punches</a></li>
+        <li><a href="#your-arms">Your Arms</a></li>
         <li><a href="#deciding-hits">Deciding Hits</a></li>
         <li><a href="#picture-and-sound">Picture And Sound</a></li>
         <li><a href="#accuracy">Accuracy</a></li>
@@ -94,8 +95,8 @@ Keyboard Warrior is a browser boxing game you play with your body. A webcam trac
 
 Key capabilities:
 
-* **Punch at full speed**: strikes are caught while the arm is still going out, on the CPU, away from the thread and the GPU that draw the game. Nothing is taught beforehand; a guard held for a second is the whole calibration.
-* **Clear aim**: a marker on the opponent shows where the next punch goes and whether it would land. Stand for the head, crouch for the body.
+* **Punch at full speed**: strikes are caught while the arm is still going out, on the CPU, away from the thread and the GPU that draw the game. A guard held for a second and three punches at the opponent's face are the whole calibration.
+* **Your own arms**: the gloves on screen are your fists at every moment, rebuilt in 3D from the camera. No punch is a recorded animation. What your glove goes at is what it hits.
 * **Real dodging**: a punch goes to where your head was. Be somewhere else when it lands.
 * **Eight fighters**: each with their own body, face, kit, stance, punches, habits, taunt and temper.
 * **Three arenas**: a championship arena, an old brick gym and a rooftop at night.
@@ -130,7 +131,7 @@ flowchart LR
   subgraph PA["Player client"]
     Cam(["Webcam"])
     PW["Pose worker<br/><sub>MoveNet and strike network,<br/>CPU, own thread</sub>"]
-    BR["Body reader<br/><sub>head, guard, aim, strikes</sub>"]
+    BR["Body reader<br/><sub>head, guard, strikes,<br/>both arms in 3D</sub>"]
     Link["OnlineLink<br/><sub>clock sync, reconnect</sub>"]
     View["Three.js view<br/><sub>fighter, arms, effects, sound</sub>"]
   end
@@ -145,7 +146,7 @@ flowchart LR
 
   Cam -->|"camera frames"| PW
   PW -->|"joints, strike readings"| BR
-  BR -->|"head offset, gloves"| View
+  BR -->|"head offset, arms, fists"| View
   BR -->|"body, punches"| Link
   Link -->|"ws messages"| Room
   Room <--> Match
@@ -173,10 +174,13 @@ sequenceDiagram
 
   Cam->>PW: camera frame
   PW->>BR: joints and strike readings
-  BR->>AV: launched (arm leaves at once)
-  Note over BR: 60 ms later the punch has a name
-  BR->>M: punch, with the time it was seen
-  M-->>AV: throw, lands in 300 to 400 ms
+  BR->>AV: both arms, on every frame
+  BR->>AV: strike seen, still on its way out
+  Note over BR: 80 ms later: a name, and where the fist went
+  BR->>AV: punch and fist
+  Note over AV: what does the fist go at,<br/>as the opponent looks right now?
+  AV->>M: punch, when it was seen, how far off the head it went
+  M-->>AV: throw, lands in 300 to 330 ms
   M-->>DV: throw, glove flies at where the head is
   DV->>M: head positions, 30 times a second
   Note over M: at the impact plus 110 ms, compare the head<br/>with where the punch was aimed
@@ -207,23 +211,32 @@ flowchart LR
 2. **MoveNet** finds 17 joints in about 13 ms on two CPU threads, so tracking never waits for the graphics card and drawing never waits for tracking.
 3. **The stroke detector** (`strike.ts`) cuts every hand's path into strokes at the points where it rests or turns. A stroke that goes out at least 0.45 shoulder widths and reaches 6 shoulder widths per second is a strike. Strokes that bring the hand home, drop it, or move both hands together are not.
 4. **The strike network** (`strike-net.ts`) looks at the picture itself. A fist coming straight at the lens hardly moves on screen, it grows; joints alone miss that. It is a small convolutional network over five 48 x 48 crops from the last 170 ms plus the joints, run in plain JavaScript.
-5. **Naming** waits 60 ms for the fist to show where it is going. A strike always gets a name; nothing can turn it down.
+5. **Naming** waits 80 ms for the fist to show where it is going. A strike always gets a name; nothing can turn it down.
 6. **The head** is the average of nose and ears. Its offset is sent as it is, with no threshold in between, so a dodge counts as fast as the camera sees it.
+
+### Your Arms
+
+The gloves are never a played animation when a camera is watching:
+
+1. **Depth from bone lengths** (`arms3d.ts`). An upper arm and a forearm do not change length, so how short they look in the picture says how much they point at the camera. That gives elbow and wrist in 3D from the flat joints.
+2. **Drawing** (`live-hand.ts`). The glove goes where the wrist is, on every frame, about 35 ms after the picture was taken. Reach is stretched, because a real arm is shorter than the gap to the opponent. When a strike is seen the glove completes its reach along the player's own line: a jab is out and back in about five camera pictures, and the one at full length is often missing.
+3. **Height reference.** The lean of the screen, the lens and the height of the camera are unknown, so three punches at the opponent's face set what "face height" means for this player. They have to agree with each other. Later face punches refine it; body punches cannot move it.
+4. **What a fist hits** (`aim.ts`). High is the head, low the body. An opponent who stands still is always met. One who has slipped or ducked is met by a fist that goes closer to where the head is than to where it was.
 
 ### Deciding Hits
 
 `shared/match.ts` decides every punch once, for everyone:
 
 1. **Down or protected:** the punch meets nobody.
-2. **Dodged:** the head is at least 0.4 shoulder widths to the side or 0.35 below where the punch was aimed (see [Not Getting Hit](#not-getting-hit)). This opens a counter window of 900 ms.
+2. **Dodged:** the head is at least 0.4 shoulder widths to the side or 0.35 below where the punch went (see [Not Getting Hit](#not-getting-hit)). This opens a counter window of 900 ms.
 3. **Blocked:** a guard covered that level: 15% of the damage, and stamina.
 4. **Hit.** Full damage, x0.6 when tired, x1.5 as a counter.
 
-Bots are judged by what was on the player's screen when the punch was thrown, 50 ms of display delay included. They cannot react to a punch that is already on its way. Camera players are judged by where the head really is when the punch arrives, 70 ms either way.
+Bots are judged by what was on the player's screen when the punch was thrown. They cannot react to a punch that is already on its way. Camera players are judged by where the head really is when the punch arrives, 70 ms either way.
 
 Hard limits:
 
-- A punch takes 180 (jab) to 280 ms (uppercut) to arrive, 120 ms more between two camera players.
+- A punch takes 130 (jab) to 160 ms (hook, uppercut) from being seen to its impact, 170 ms more between two camera players.
 - Punch timestamps older than 400 ms are clamped to 400 ms, future ones to now.
 - WebSocket messages are capped at 64 KB. State goes out only when it changes (at most 10 Hz, with a 1 s heartbeat) and right after any event.
 - A disconnect mid-match pauses it for up to 60 s, then forfeits. Rooms with nobody connected are dropped after 10 minutes.
@@ -237,7 +250,17 @@ Hard limits:
 
 ### Accuracy
 
-@@ACCURACY@@
+Measured on recordings of eight people: the owner's sessions and drills, and published webcam and phone clips of seven strangers (130 labelled punches). Sources are in `tests/fixtures/external/SOURCES.md`.
+
+| What | Score |
+| --- | --- |
+| Strike network, on strangers it was not trained on | 103 of 130 punches found, 13 false strikes a minute |
+| Strike network, on the owner's fights, not trained on them | 56 of 60 found |
+| Joints and network together, on those fights | 60 of 60 found, 2 to 3 false strikes a minute |
+| Straight, hook or uppercut, as named during play (limits fitted on some of the same punches) | 90 of 131 |
+| Head or body, from the fist alone (one person, eight clips) | 29 of 31 |
+
+The first two rows were measured with one network; the game averages three, trained on all recordings, which have not been scored on held-out people. False strikes on strangers come mostly from weaving and from hands coming back.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -312,25 +335,19 @@ Free plan limits, reset daily at 00:00 UTC: 100,000 Worker requests and 100,000 
 1. Put the laptop at chest height and stand 1 to 2 m away, so your head, shoulders and fists stay in the picture.
 2. Use good light in front of you, not behind you. Turn off low light compensation in your camera settings: in a dim room many webcams drop to 15 fps, and a fast punch then fits between two pictures. The webcam preview says so when the camera or tracking runs slow.
 3. Hold your hands up by your face for a second. The game measures your shoulders and where your guard sits.
-4. Press Ready.
+4. Punch the opponent in the face three times. This tells the game how high and how far you punch. The countdown starts by itself.
 
 ### Punching
 
 Punch at the camera, as fast as you like. Jab and cross are the straight punches of your lead and rear hand, set by your stance.
 
-The marker on the opponent shows where the next punch goes: the head when you stand, the body when you crouch. Its colour is the answer in advance.
-
-| Marker | Meaning |
-| --- | --- |
-| Green | Open. What you throw lands. |
-| Blue | Guarded at that level. Go for the other one. |
-| Grey | The head is moving out of the way. Wait, or throw what beats it. |
+The gloves are your fists, and they hit what they go at. Punch high for the head and low for the body. Gloves in front of the face block head punches, so go low; gloves at the stomach block body punches, so go high. When the head slips to a side or ducks, punch where it went: a fist at the old spot finds air.
 
 Every punch that does not land clean says why at the point of contact: Blocked, Ducked, Slipped, Down.
 
 ### Not Getting Hit
 
-A ring closes on the side a punch comes from. It lights up when the punch stops following your head. From then on, be somewhere else.
+The edge of the picture fills with red on the side a punch comes from, and arrows show the ways out. They turn yellow when the punch stops following your head. From then on, be somewhere else.
 
 | Punch | Beaten by |
 | --- | --- |
@@ -389,7 +406,7 @@ All numbers come from `shared/rules.ts`.
 | Flag | Effect |
 | --- | --- |
 | `?keys=1` | Keyboard mode, no camera. Keys below. |
-| `?debug=1` | Tracker health (frames tracked, detection time, delay), head offset, guard, aim, and the last punch. On the dev server it also records the session, joints only, for `Save session`. |
+| `?debug=1` | Tracker health (frames tracked, detection time, delay), head offset, guard, what was learned from the warm-up, and the last punch. On the dev server it also records the session, joints only, for `Save session`. |
 | `?replay=<url>` | Tracks a video file instead of the camera. On the dev server, `/__clips/<name>.mp4` serves the test clips. `?replayRate=` sets the speed. |
 | `?exposure=<ms>` | Sets a manual camera exposure (for example `8`) to cut motion blur, if the camera supports it; the picture gets darker. Auto exposure is restored when the page closes. |
 
@@ -400,7 +417,7 @@ All numbers come from `shared/rules.ts`.
 | J / K | Jab / cross |
 | U / I | Left / right hook |
 | N / M | Left / right uppercut |
-| S (hold) | Duck, and aim at the body |
+| S (hold) | Duck, and punch at the body |
 | Space (hold) | Guard |
 | A / D (hold) | Slip left / right |
 
@@ -439,7 +456,11 @@ npx tsx scripts/sim-fights.ts               # win rates of stand-in players agai
 
 `/dev/track.html` on the dev server shows the camera, or a clip with `?replay=/__clips/<name>.mp4`, with every strike as it is seen. `/dev/anim.html` plays and films the animation clips, `/dev/feel.html` the effects. Recordings, labels and how to add your own are described in [FIXTURES.md](FIXTURES.md).
 
-@@TRAINING@@
+`npx tsx scripts/eval-aim.ts` prints how high and how far the fists of the labelled drills go, and how many are read as head or body correctly.
+
+### Training The Strike Network
+
+`assets/strike-net/train.py` holds the steps in its header: export pictures of the labelled clips and of the game's own fighters filmed as a webcam would see them, add the recordings that hold joints only, then train. `--cv` holds out every person in turn, `--final` writes `client/public/models/strike.bin`.
 
 ### Art Pipeline
 
@@ -456,12 +477,12 @@ Sources and licences of everything borrowed are in the `CREDITS.md` next to each
 ### Project Layout
 
 ```
-client/src/tracking   camera, pose worker, strike detection, head, guard, aim
+client/src/tracking   camera, pose worker, strike detection, head, guard, arms in 3D
 client/src/scene      stage, fighters, arms, arenas, effects
 client/src/audio      sound engine, impacts, breath, heartbeat, ringing
 client/src/practice   bots, their styles, practice and demo matches
-client/src/ui         HUD, aim marker, incoming punches, setup screens
-client/src/views      player and spectator views
+client/src/ui         HUD, incoming punches, setup screens
+client/src/views      player and spectator views, what a fist hits
 client/dev            development pages, not in the build
 shared                match rules, roster, wire format (client and server)
 server, worker        Node server and Cloudflare Worker

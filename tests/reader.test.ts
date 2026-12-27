@@ -66,13 +66,13 @@ describe('head movement', () => {
   });
 });
 
-describe('aim and guard', () => {
-  it('aims at the body when crouched, without flickering in between', () => {
+describe('crouch and guard', () => {
+  it('knows when the player is crouched, without flickering in between', () => {
     const r = reader();
-    const aims: string[] = [];
+    const seen: boolean[] = [];
     const ys = [0, 0.15, 0.28, 0.36, 0.28, 0.24, 0.36, 0.28, 0.15, 0.24, 0];
-    ys.forEach((y, i) => aims.push(r.update(frame(at(i), { y })).aim));
-    expect(aims.map((a) => a[0]).join('')).toBe('hhhbbbbbhhh');
+    ys.forEach((y, i) => seen.push(r.update(frame(at(i), { y })).crouched));
+    expect(seen.map((c) => (c ? 'c' : 'u')).join('')).toBe('uuucccccuuu');
   });
 
   it('crouching behind the gloves covers everything', () => {

@@ -8,7 +8,7 @@ export type Kind = 'straight' | 'hook' | 'uppercut';
  * A strike is named once the hand has shown where it is going: this long after it was seen, still
  * before the punch arrives in the game. The nearest frame at or past it decides.
  */
-export const NAME_MS = 60;
+export const NAME_MS = 80;
 
 /** The arm's shape on one frame, in shoulder widths: x toward the midline, y up, from the neck. */
 interface Arm {
@@ -42,7 +42,8 @@ export function shape(start: BodyFrame, now: BodyFrame, hand: Hand, sw: number):
 
 /**
  * Sideways is a hook, a steep rise from below the chin an uppercut, the rest straight. The limits
- * fit 136 labelled punches of seven people facing the camera (85% named right).
+ * fit punches of seven people facing the camera: 85% right on whole punches, 69% (90 of 131) at the
+ * moment the game has to decide.
  */
 export function kindOf(v: number[]): Kind {
   const [dx, dy, start] = v;

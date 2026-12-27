@@ -1,5 +1,5 @@
-import { punchKind } from '../../../shared/rules.ts';
-import type { MatchEvent, Phase } from '../../../shared/types.ts';
+import { punchKind, RULES } from '../../../shared/rules.ts';
+import type { MatchEvent, MatchSnapshot, Phase } from '../../../shared/types.ts';
 import { ANNOUNCER_LINES, sound, type LineKey } from '../audio/sound.ts';
 import { exciteCrowd } from '../scene/arena.ts';
 import type { Hud } from './hud.ts';
@@ -8,6 +8,23 @@ import type * as THREE from 'three';
 
 /** Swoosh level per punch kind, so jabs whisper and hooks cut the air. */
 const THROW_GAIN = { jab: 0.65, cross: 0.85, hook: 1, uppercut: 1 } as const;
+
+/** The round is announced this long before it starts, so nothing covers the opponent once punches count. */
+const ROUND_CALL_MS = 1_900;
+let called = 0;
+
+/** Announces the coming round near the end of the countdown or the break. Call it with every snapshot. */
+export function callRound(s: MatchSnapshot, hud: Hud): void {
+  const waiting = s.phase === 'countdown' || s.phase === 'break';
+  if (!waiting || s.clockMs > ROUND_CALL_MS) called = 0;
+  else if (!called && !s.paused) {
+    called = s.round + 1;
+    const k: LineKey = called === 1 ? 'round1' : called === 2 ? 'round2' : 'round3';
+    sound.announce(k);
+    hud.say(ANNOUNCER_LINES[k]);
+    hud.show(called === RULES.rounds ? 'Final round' : `Round ${called}`, 1300, 'round');
+  }
+}
 
 /** Sounds, crowd, announcer and banners shared by player and spectator views. */
 export function commonEvent(ev: MatchEvent, hud: Hud, names: [string, string], scene: THREE.Scene): void {
@@ -25,13 +42,8 @@ export function commonEvent(ev: MatchEvent, hud: Hud, names: [string, string], s
       sound.sfx('hype');
       sound.sfx('bell', { delay: 0.25 });
       excite(ev.round === 3 ? 0.8 : 0.5);
-      say(ev.round === 1 ? 'round1' : ev.round === 2 ? 'round2' : 'round3');
-      hud.show(ev.round === 3 ? 'Final round' : `Round ${ev.round}`, 1500, 'round');
-      setTimeout(() => {
-        if (hud.paused) return;
-        hud.show('Fight!', 700, 'fight');
-        sound.announce('fight');
-      }, 1500);
+      hud.show('Fight!', 450, 'fight');
+      sound.announce('fight');
       break;
     case 'roundEnd':
       sound.sfx('bell_end');

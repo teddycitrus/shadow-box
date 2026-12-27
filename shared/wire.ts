@@ -21,6 +21,14 @@ export function decodeBody(w: unknown): Body {
   return { x: n(a[0]), y: n(a[1]), guard: GUARDS[Number(a[2])] ?? 'none' };
 }
 
+/** The measured offset of a punch, kept in range, or nothing when there is none. */
+export function decodeOff(o: unknown): { off?: { x: number; y: number } } {
+  if (!o || typeof o !== 'object') return {};
+  const n = (v: unknown) => Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, Number(v) || 0));
+  const { x, y } = o as { x?: unknown; y?: unknown };
+  return { off: { x: n(x), y: n(y) } };
+}
+
 /** Numbers per fighter in a WireSnapshot. */
 const FIGHTER_LEN = 9;
 /** Offset of the result fields: phase, paused, round, clock, then two fighters. */

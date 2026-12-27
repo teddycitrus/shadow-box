@@ -13,6 +13,8 @@ export interface Throw {
   /** When the arm starts going out, and how long it takes to get there (ms). An uppercut drops just before. */
   at: number;
   ms: number;
+  /** Goes to the stomach instead of the face. */
+  low?: boolean;
 }
 
 export interface Pose {
@@ -36,7 +38,7 @@ function hand(h: Hand, t: number, p: Pose): { x: number; y: number } {
   const k = (t - w.at) / w.ms;
   if (k < 0) return { x: home.x, y: home.y - 1.1 * ease(1 + (t - w.at) / DIP_MS) };
   const out = k <= 1 ? ease(clamp(k)) : 1 - ease(clamp((k - 1) / 1.6));
-  if (w.kind === 'straight') return { x: home.x + 0.4 * out, y: home.y + 0.7 * out };
+  if (w.kind === 'straight') return { x: home.x + 0.4 * out, y: home.y + (w.low ? -1.2 : 0.7) * out };
   if (w.kind === 'hook') return { x: home.x + 1.4 * out - 0.25 * Math.sin(Math.PI * clamp(k)), y: home.y + 0.35 * out };
   return { x: home.x + 0.25 * out, y: home.y + 0.6 * out - (k <= 1 ? 1.1 * (1 - out) : 0) };
 }
@@ -61,5 +63,7 @@ export function frame(t: number, p: Pose = {}, jitter = 0): BodyFrame {
     j[h === 'left' ? 'lWrist' : 'rWrist'] = at(bx + s * q.x, by - q.y);
     j[h === 'left' ? 'lElbow' : 'rElbow'] = at(bx - s * 0.7 + s * (q.x + 0.35) * 0.4, by + 0.55 - (q.y - 0.45) * 0.5);
   }
-  return { t, p: j };
+  // A fist going down looks like a hand being dropped; only the picture tells them apart.
+  const seen = (h: Hand) => ({ p: p.throws?.some((q) => q.low && q.hand === h && t > q.at + q.ms * 0.3 && t < q.at + q.ms * 1.3) ? 0.9 : 0.1, straight: 1, hook: 0, uppercut: 0 });
+  return p.throws?.some((q) => q.low) ? { t, p: j, net: { left: seen('left'), right: seen('right') } } : { t, p: j };
 }

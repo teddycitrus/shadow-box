@@ -19,9 +19,9 @@ export const RULES = {
   staggerMs: 900,
 
   /** From the moment a punch is seen to its impact, by kind. */
-  travelMs: { jab: 180, cross: 220, hook: 260, uppercut: 280 } as Record<PunchKind, number>,
+  travelMs: { jab: 130, cross: 140, hook: 160, uppercut: 160 } as Record<PunchKind, number>,
   /** Added to the travel between two camera players, so the defender has a chance to see it. */
-  duelTravelMs: 120,
+  duelTravelMs: 170,
   /** The head has to be this far from where the punch was aimed when it arrives (shoulder widths). */
   slipDistance: 0.4,
   duckDistance: 0.35,

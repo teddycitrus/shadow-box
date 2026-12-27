@@ -1,12 +1,12 @@
-import type { Body, Hand, Target } from '../../../shared/types.ts';
+import type { Body, Hand } from '../../../shared/types.ts';
 import { ARM, pdist, type BodyFrame, type Pt } from './keypoints.ts';
 import { StrikeDetector, type P2, type Strike } from './strike.ts';
 
 /** Distances in shoulder widths (sw), times in ms. */
 export const READ = {
-  /** Crouched this deep the aim moves to the body, and back to the head once up past aimUp. */
-  aimDown: 0.32 as number,
-  aimUp: 0.2 as number,
+  /** Crouched from this deep on, and upright again once up past crouchUp. Behind the guard a crouch covers the body too. */
+  crouchDown: 0.32 as number,
+  crouchUp: 0.2 as number,
   /** Where the player stands follows slowly; standing up taller is learned fast, sinking slowly. */
   sideFollowMs: 2_500 as number,
   riseFollowMs: 500 as number,
@@ -33,8 +33,7 @@ export interface Stance2D {
 export interface Read {
   t: number;
   body: Body;
-  /** Head or body: where a punch thrown now goes. */
-  aim: Target;
+  crouched: boolean;
   strikes: Strike[];
   /** Wrists relative to the head centre, in sw (x toward the player's own left, y up). */
   hands: Record<Hand, P2>;
@@ -72,15 +71,15 @@ export function measureStance(frames: BodyFrame[]): Stance2D {
 }
 
 /**
- * Turns tracked frames into what the game needs: where the head is, whether the guard is up, where
- * the next punch is aimed, and strikes the moment they are thrown.
+ * Turns tracked frames into what the game needs: where the head is, whether the guard is up, and
+ * strikes the moment they are thrown.
  */
 export class BodyReader {
   readonly strikes: StrikeDetector;
   private home: P2;
   private head: (P2 & { t: number }) | null = null;
   private odd: P2 | null = null;
-  private aim: Target = 'head';
+  private crouched = false;
   private guarded = -Infinity;
   private guardOn = false;
 
@@ -100,12 +99,12 @@ export class BodyReader {
     const x = (h.x - this.home.x) / sw, y = (h.y - this.home.y) / sw;
     this.home.x += (h.x - this.home.x) * k(c.sideFollowMs);
     this.home.y += (h.y - this.home.y) * k(y < 0 ? c.riseFollowMs : c.sinkFollowMs);
-    if (y >= c.aimDown) this.aim = 'body';
-    else if (y <= c.aimUp) this.aim = 'head';
+    if (y >= c.crouchDown) this.crouched = true;
+    else if (y <= c.crouchUp) this.crouched = false;
     const hands = handsOf(f, h, sw);
     if (this.inGuard('left', hands) && this.inGuard('right', hands)) this.guarded = f.t;
     this.guardOn = f.t - this.guarded <= c.guardGapMs;
-    return { t: f.t, body: { x, y, guard: !this.guardOn ? 'none' : this.aim === 'body' ? 'full' : 'high' }, aim: this.aim, strikes, hands };
+    return { t: f.t, body: { x, y, guard: !this.guardOn ? 'none' : this.crouched ? 'full' : 'high' }, crouched: this.crouched, strikes, hands };
   }
 
   /** Ignores a one-frame jump of the head (a fist in front of the face), accepts it once it persists. */

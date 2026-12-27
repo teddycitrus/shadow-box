@@ -11,10 +11,10 @@ Shared decisions for detection, rules, fighters, animation, arenas and feel. Rea
 
 ## Aim
 
-- Two levels: head and body. The aim is the player's height: standing aims at the head, crouched aims at the body.
-- A reticle sits on the opponent at the level the next punch will go to. It has hysteresis, so it never flickers, and the punch goes where the reticle was when the punch started.
-- The hand and punch type decide the side. The attacker's right hand lands on the defender's left.
-- The reticle colour shows the answer in advance: open, blocked or evaded.
+- The gloves on screen are the player's fists, always. No recorded punch plays for a player with a camera.
+- A fist hits what it goes at: high the head, low the body. Nothing else decides the target, and no marker is needed to explain it.
+- An opponent who stands still is always met, however wide the punch. One who has slipped or ducked is met where the head is now, not where it was.
+- Heights are measured against the player's own punches at the face, taken during the warm-up.
 
 ## Defense table
 
@@ -32,7 +32,7 @@ Shared decisions for detection, rules, fighters, animation, arenas and feel. Rea
 
 ## Punch timeline
 
-- `t0` strike detected (during extension, before full reach). `t0 + travel` impact. Travel by kind: jab 180 ms, cross 220, hook 260, uppercut 280.
+- `t0` strike detected (during extension, before full reach). `t0 + travel` impact. Travel by kind: jab 130 ms, cross 140, hook and uppercut 160; 170 ms more between two camera players.
 - Bot punches have a wind-up before `t0` that differs by fighter and punch, readable from the body.
 
 ## Fighters

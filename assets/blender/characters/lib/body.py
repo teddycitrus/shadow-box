@@ -212,7 +212,7 @@ def build_teeth(h, guard):
         # The backs of the teeth take the dark of the mouth, or light from behind the head makes them glow.
         fn = np.cross(p.v[p.t[:, 1]] - p.v[p.t[:, 0]], p.v[p.t[:, 2]] - p.v[p.t[:, 0]])
         out_ = np.stack([p.v[:, 0], p.v[:, 1] - p.v[:, 1].max(), 0 * p.v[:, 0]], 1)[p.t].mean(1)
-        p.uv[((fn * out_).sum(1) <= 0) | (np.abs(unit(fn)[:, 2]) > 0.75)] = LINING_UV
+        p.uv[(unit(fn) * unit(out_)).sum(1) < -0.25] = LINING_UV
         parts.append(p)
     return parts
 

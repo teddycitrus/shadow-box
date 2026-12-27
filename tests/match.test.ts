@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Match } from '../shared/match.ts';
 import { RULES } from '../shared/rules.ts';
 import { NEUTRAL, type Body, type LandEvent, type MatchEvent, type Punch } from '../shared/types.ts';
+import { decodeOff } from '../shared/wire.ts';
 
 const upper: Punch = { type: 'rightUppercut', hand: 'right', target: 'head' };
 const jab: Punch = { type: 'jab', hand: 'left', target: 'body' };
@@ -288,5 +289,44 @@ describe('knockdowns', () => {
     const before = m.snapshot().clockMs;
     m.tick(now + 5000);
     expect(m.snapshot().clockMs).toBe(before);
+  });
+});
+
+describe('a punch that says where the fist went', () => {
+  const at = (x: number, y = 0) => ({ x, y, guard: 'none' as const });
+  const high: Punch = { ...jab, target: 'head' };
+  const outcome = (m: Match) => events(m, 'land').at(-1) as LandEvent;
+
+  it('meets a bot whose slipped head it goes at, and misses at the old spot', () => {
+    for (const [off, want] of [[{ x: 0, y: 0 }, 'hit'], [{ x: -0.75, y: 0 }, 'dodge']] as const) {
+      const m = new Match([{}, { bot: true }]);
+      m.start(0);
+      m.tick(RULES.countdownMs);
+      const t = RULES.countdownMs + 1000;
+      m.setBody(1, at(0.75), t - 500, t - 500);
+      m.punch(0, { ...high, off }, t, t);
+      m.tick(t + 1000);
+      expect(outcome(m).outcome).toBe(want);
+    }
+  });
+
+  it('is still dodged by a person who moves after it was thrown', () => {
+    for (const [move, want] of [[0, 'hit'], [0.6, 'dodge']] as const) {
+      const m = new Match();
+      m.start(0);
+      m.tick(RULES.countdownMs);
+      const t = RULES.countdownMs + 1000;
+      m.setBody(1, at(0.5), t - 500, t - 500);
+      m.punch(0, { ...high, off: { x: 0, y: 0 } }, t, t);
+      m.setBody(1, at(0.5 + move), t + 200, t + 200);
+      m.tick(t + 1000);
+      expect(outcome(m).outcome).toBe(want);
+    }
+  });
+
+  it('keeps nonsense from the network in range', () => {
+    expect(decodeOff({ x: 1e9, y: 'a' })).toEqual({ off: { x: 3, y: 0 } });
+    expect(decodeOff(null)).toEqual({});
+    expect(decodeOff('x')).toEqual({});
   });
 });

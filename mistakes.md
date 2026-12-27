@@ -16,14 +16,19 @@ Read this before designing a feature or changing a threshold. Add an entry whene
 - **More threads for the pose model.** Four were no faster than two on the Core Ultra 7 (13.7 against 13.9 ms) and took cores from the game. The float model was 2.5 times slower than int8 with no visible gain.
 - **Loading the threaded runtime in a module worker as it comes.** Its loader starts threads from what it thinks is its own address, which there is the worker module. It has to be told (see `pose-worker.ts`).
 - **Posting every camera frame to the worker.** When the machine was busy the frames queued up and tracking ran 1.6 s behind. Rule: one frame in flight, and the newest one waits.
-- **A personal teaching step.** Three minutes of drills before the first fight, and its examples then rejected real punches. Naming from the path alone gets 85% right on people it never saw. Rule: no setup beyond standing in guard for a second.
+- **A personal teaching step.** Three minutes of drills before the first fight, and its examples then rejected real punches. Rule: no setup beyond standing in guard for a second.
+- **Scoring punch names on whole punches.** 85% right when the full path is known, 69% at the moment the game names them. Waiting longer (120 ms) does not help: straights that swing across read as hooks. Rule: score every part at the moment and on the data it has in the game.
 - **Slip and duck as thresholds on a drifting neutral position.** Slips were ignored for 300 ms after any hand movement, because punching moves the head too. Rule: compare the head with where it was when the punch was aimed; nothing else matters.
 - **Long jobs on a page of the dev server.** Any edit to an imported file reloads the page and starts the job over. Rule: bundle the page first and run the bundle.
 - **Letting a refused download count.** Five test clips came from retrying after the site had answered 403. They were removed. Rule: when a site says no, leave the clip out.
 
 ## Aiming and rules
 
-- **Head or body from fist height.** It depends on camera height and arm length, so the same punch flipped between targets.
+- **Head or body from raw fist height.** It depends on camera height and arm length, so the same punch flipped between targets. Measured against the player's own punches at the face it works (29 of 31 labelled drills). Rule: a height on camera means nothing without a reference from the same player in the same place.
+- **A marker plus crouching to choose the target.** It was meant as the clear version of the above. The player who asked for clearer aiming found it "still really weird and confusing": it was a rule to learn, the fist on screen went somewhere else, and the ring that warned of punches looked like a second marker. Rule: the glove is the aim; if a rule about aiming needs explaining on screen, change the rule.
+- **Learning the reference from whatever came first.** In the first live round the first three "punches" were the player reaching down to the laptop. Face height was off by 40 cm, and since later punches were only believed near the reference, it could never recover. Rule: samples for a calibration have to agree with each other, and there must be a way back.
+- **Removing the camera's lean by turning or shearing the arm.** Large corrections spoiled the reach, and scaling height with reach turned depth noise into height noise (right hooks fell to the body). Rule: a plain shift of the height, learned from exactly the number the game decides on.
+- **"Round 1" over the opponent's face while the clock ran.** Rule: announcements happen before the bell.
 - **Punches that fail silently.** Punches rejected for exhaustion, thrown at a protected opponent, or dodged showed nothing on screen, so they felt like random misses. Rule: every thrown punch shows what happened to it and why.
 - **Draining stamina while guarding.** Camera players rest at guard, so they ended up exhausted for good.
 - **Damage numbers from before punches were detected.** With nearly every punch counted, a fight lasted five seconds. Rule: rerun `scripts/sim-fights.ts` after any change to damage, stamina or bots.
@@ -44,6 +49,9 @@ Read this before designing a feature or changing a threshold. Add an entry whene
 - **A textbook stance with the gloves at the cheeks.** From the player's eye it covered up to 69% of the face, while the "closed" guard covered 55%, so nobody could tell open from guarding. Rule: gloves in front of the face mean a guard and nothing else. Idle, tired, hurt and wind-ups keep them under the chin, and tests measure both through the player's camera.
 - **Gloves placed by joint angles alone.** Longer arms or a lower head opened a gap of several centimetres in a guard that was closed on the body it was drawn on. Rule: gloves near the face are placed relative to the face and to the line of sight.
 - **Selling a body punch with a deep dip.** Wind-ups dropped the head by up to 41 cm and moved it 41 cm sideways, which read as a duck or a slip the rules did not know about. Rule: head within 0.2 m of the stance while punching; shoulder, hip, elbow and glove show the punch.
+
+- **Playing a punch animation for a detected punch.** Twenty drawn paths with variants and jitter still read as "the exact same punch over and over", because none of them was the player's own movement. Rule: whatever the player's body does is shown as it is; the game may complete a movement the camera missed, never replace it.
+- **A forearm model that runs on past the elbow.** Fine while the arm was stretched, a stump as soon as real bent arms were shown. Rule: look at every model in poses the player can take, not only in the ones an animator chose.
 
 ## Arenas
 

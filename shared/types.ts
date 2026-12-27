@@ -37,6 +37,11 @@ export interface Punch {
   type: PunchType;
   hand: Hand;
   target: Target;
+  /**
+   * Where the fist goes, measured from the middle of the defender's head as the attacker saw it, in
+   * shoulder widths (x toward the defender's own left, y down). Left out when nobody measured it.
+   */
+  off?: { x: number; y: number };
 }
 
 export type FighterStatus = 'up' | 'down' | 'gettingUp';

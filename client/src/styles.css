@@ -323,7 +323,7 @@ body.fighting .watch { display: none; }
 }
 .webcam:has(.keyhelp) { aspect-ratio: auto; height: auto; min-height: 0; width: min(40vw, 560px); }
 .webcam:has(.keyhelp) .keyhelp { position: static; }
-body.fighting .webcam { left: auto; top: auto; right: 18px; bottom: 18px; transform: none; width: 240px; opacity: 0.94; }
+body.fighting .webcam, body.warming .webcam { left: auto; top: auto; right: 18px; bottom: 18px; transform: none; width: 240px; opacity: 0.94; }
 body.fighting .webcam:has(.keyhelp) { width: 340px; }
 body.fighting .webcam .keyhelp { padding: 12px 14px; font-size: 11px; gap: 4px 10px; }
 body.fighting .webcam .keyhelp > * { white-space: nowrap; }

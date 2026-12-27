@@ -19,6 +19,8 @@ export interface BodyFrame {
   /** Capture time in performance.now() milliseconds. */
   t: number;
   p: Record<Joint, Pt>;
+  /** Width of the picture over its height; 4:3 when left out. */
+  aspect?: number;
   /** What the strike network saw in the picture itself; missing for recordings that hold joints only. */
   net?: Record<Hand, Reading>;
 }

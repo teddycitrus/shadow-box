@@ -1,21 +1,5 @@
 /* What the player reads during a fight: aim, incoming punches, words at the point of contact. */
-.reticle, .words, .cue { position: fixed; inset: 0; z-index: 3; pointer-events: none; }
-.reticle { inset: auto; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity 120ms; will-change: transform; --c: var(--green); --r: 52px; }
-.reticle.on { opacity: 1; }
-.reticle.body { --r: 66px; }
-.reticle.blocked { --c: var(--cyan); }
-.reticle.away { --c: rgba(255, 255, 255, 0.45); }
-/* Four corner brackets around the target. */
-.reticle i {
-  position: absolute; width: 18px; height: 18px; border: 3px solid var(--c); border-right: 0; border-bottom: 0;
-  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.9)); transition: transform 140ms var(--ease), border-color 90ms;
-}
-.reticle i:nth-child(1) { transform: translate(calc(-1 * var(--r)), calc(-1 * var(--r))); }
-.reticle i:nth-child(2) { transform: translate(calc(var(--r) - 18px), calc(-1 * var(--r))) rotate(90deg); }
-.reticle i:nth-child(3) { transform: translate(calc(var(--r) - 18px), calc(var(--r) - 18px)) rotate(180deg); }
-.reticle i:nth-child(4) { transform: translate(calc(-1 * var(--r)), calc(var(--r) - 18px)) rotate(270deg); }
-.reticle.blocked i { border-width: 5px; }
-
+.words, .cue { position: fixed; inset: 0; z-index: 3; pointer-events: none; }
 .words { overflow: hidden; }
 .word { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 .word b {
@@ -35,25 +19,20 @@
 }
 
 /* Incoming punch: the ring closes as it arrives and lights up when it is time to move. */
-.cue { inset: auto; top: 52%; width: 120px; height: 120px; margin: -60px 0 0 -60px; opacity: 0; --c: #fff; }
-.cue.on { opacity: 0.85; }
-.cue.from-left { left: 27%; }
-.cue.from-right { left: 73%; }
-.cue.body { top: 66%; }
-.cue.hook { --c: var(--orange); }
-.cue.uppercut { --c: #c78bff; }
-.cue::before { content: ''; position: absolute; inset: 34px; border-radius: 50%; border: 3px solid var(--c); opacity: 0.55; }
-.cue-ring { position: absolute; inset: 34px; border-radius: 50%; border: 4px solid var(--c); will-change: transform; }
-.cue.now { opacity: 1; }
-.cue.now::before { opacity: 1; background: color-mix(in srgb, var(--c) 55%, transparent); }
-.cue.now .cue-ring { border-width: 6px; }
-.arrow { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px; border: solid var(--c); border-width: 0 6px 6px 0; opacity: 0; filter: drop-shadow(0 1px 2px #000); }
-.arrow.left { transform: translateX(-74px) rotate(135deg); }
-.arrow.right { transform: translateX(74px) rotate(-45deg); }
-.arrow.down { transform: translateY(74px) rotate(45deg); }
-.shield { position: absolute; left: 50%; top: 50%; width: 30px; height: 34px; margin: 56px 0 0 -15px; background: var(--c); clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%); opacity: 0; }
-.cue.shell .shield { opacity: 1; }
-.cue.side .arrow.left, .cue.side .arrow.right, .cue.down .arrow.down { opacity: 1; }
+.cue { opacity: 0; --c: #ff2a1c; }
+.cue.on { opacity: 1; }
+.cue-glow { position: absolute; top: 10%; bottom: 0; width: 30vw; opacity: 0; will-change: opacity; }
+.cue.from-left .cue-glow { left: 0; background: radial-gradient(ellipse 100% 60% at 0% 45%, var(--c), transparent 72%); }
+.cue.from-right .cue-glow { right: 0; background: radial-gradient(ellipse 100% 60% at 100% 45%, var(--c), transparent 72%); }
+.cue.body .cue-glow { top: 45%; }
+.arrow { position: absolute; left: 50%; top: 76%; width: 34px; height: 34px; margin: -17px; border: solid #fff; border-width: 0 10px 10px 0; opacity: 0; filter: drop-shadow(0 2px 3px #000); }
+.arrow.left { transform: translateX(-70px) rotate(135deg); }
+.arrow.right { transform: translateX(70px) rotate(-45deg); }
+.arrow.down { transform: translateY(6px) rotate(45deg); }
+.shield { position: absolute; left: 50%; top: 76%; width: 46px; height: 52px; margin: -26px 0 0 -23px; background: #fff; clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%); opacity: 0; }
+.cue.shell .shield, .cue.side .arrow.left, .cue.side .arrow.right, .cue.down .arrow.down { opacity: 0.45; }
+.cue.now.shell .shield, .cue.now.side .arrow.left, .cue.now.side .arrow.right, .cue.now.down .arrow.down { opacity: 1; border-color: var(--yellow); }
+.cue.now .shield { background: var(--yellow); }
 
 .counter { position: absolute; left: 50%; bottom: 15vh; transform: translateX(-50%); width: 200px; text-align: center; opacity: 0; transition: opacity 90ms; }
 .counter.on { opacity: 1; }
@@ -85,9 +64,13 @@
 @media (max-width: 800px) {
   .select .fighters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .word b { font-size: 26px; }
-  .reticle { --r: 38px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .word b { animation-name: wordFade; }
   @keyframes wordFade { 0%, 100% { opacity: 0; } 15%, 70% { opacity: 1; } }
 }
+/* While the player warms up on the opponent, only the count stays, out of the way. */
+.lobby.warm { right: auto; left: 50%; top: 24px; transform: translateX(-50%); width: min(520px, 90vw); animation: none; }
+.lobby.warm > :not(.calib) { display: none; }
+.lobby.warm .calib { margin: 0; }
+.lobby.warm .calib-msg { font-size: 28px; }

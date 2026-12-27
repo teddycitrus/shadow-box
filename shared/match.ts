@@ -166,9 +166,10 @@ export class Match {
     let seen: Pending['seen'] = null;
     if (d.opts.bot) {
       // Judged on the picture the attacker had; a defense only just appearing does not count yet.
+      // A tracked fist was already measured against that picture.
       const b1 = bodyAt(d.body, t0 - RULES.seenLagMs), b0 = bodyAt(d.body, t0 - 2 * RULES.seenLagMs);
-      const m = evades(punch, NEUTRAL, b1);
-      seen = { miss: m && evades(punch, NEUTRAL, b0) ? m : null, covered: covers(b1.guard, punch) && covers(b0.guard, punch) };
+      const m = punch.off ? evades(punch, { ...NEUTRAL, ...punch.off }, NEUTRAL) : evades(punch, NEUTRAL, b0) && evades(punch, NEUTRAL, b1);
+      seen = { miss: m, covered: covers(b1.guard, punch) && covers(b0.guard, punch) };
     }
     this.events.push({ e: 'throw', slot, punch, ms: Math.max(0, impactAt - g) });
     this.pending.push({
@@ -276,8 +277,10 @@ export class Match {
     }
     const open = p.impactAt < d.staggeredUntil || p.impactAt < d.brokenUntil;
     const { dodgeGraceMs, guardGraceMs } = RULES;
+    const was = bodyAt(d.body, p.lockAt), off = p.punch.off;
+    const aim = off ? { ...was, x: was.x + off.x, y: was.y + off.y } : was;
     const miss = p.seen ? p.seen.miss
-      : evadedDuring(p.punch, bodyAt(d.body, p.lockAt), d.body, p.impactAt - dodgeGraceMs, p.impactAt + dodgeGraceMs);
+      : evadedDuring(p.punch, aim, d.body, p.impactAt - dodgeGraceMs, p.impactAt + dodgeGraceMs);
     if (miss && !open) {
       land.outcome = 'dodge';
       land.miss = miss;
