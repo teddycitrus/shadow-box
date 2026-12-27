@@ -55,6 +55,11 @@ Read this before designing a feature or changing a threshold. Add an entry whene
 - **Shadow as a plain multiplier on baked light.** Fighters cast dark shadows inside areas that were already in shade. The lightmap is now cut down to the room's remaining light, so a shadow only shows where there was light to block.
 - **A closed gym ceiling at 4.6 m.** The director's overhead camera sits at 7.2 m, above it. Rule: check every camera in `views/cameras.ts` against the geometry; the gym got a roof lantern over the ring.
 - **Uniform crowd phones, halos and light shafts at full strength.** Each looked good alone and burned out the picture together. Rule: tune additive layers last, all switched on.
+- **Features keyed on glTF material names.** Blender exported `roof.001`, so the wet floor, LED scroll, neon flicker and light shafts silently never ran, and I tuned their strength for an hour against plain quads. Rule: strip number suffixes, and check one moving feature per material before tuning looks.
+- **Animating by `time * speed` when speed changes.** Crowd spotlights would have jumped across the stands at every big hit. Rule: add up `dt * speed`.
+- **Bakes at 64 samples and 2048 px on 3 busy threads.** 40 minutes per arena. 16 to 32 samples with the denoiser look the same outside thin, brightly lit things such as ropes.
+- **Soft shadows from a wide radius.** three's PCF takes five dithered taps, so 6 texels (5 cm) of radius drew a dotted weave on skin at every soft shadow edge. It looks like self-shadow acne but `normalBias` did nothing for it. Rule: keep `shadow.radius` at one texel and get softness from the texel size (512 map, 8 mm on the fighters).
+- **Decimating a scanned prop without looking at it.** The gym clock, right behind the opponent's head, had collapsed into a holed hexagon showing the prop atlas. Rule: shoot a close-up of every prop near the middle of the player's view.
 
 ## Feel
 
@@ -74,5 +79,8 @@ Read this before designing a feature or changing a threshold. Add an entry whene
 - **Short hair from cellular noise.** Shells made of round cells looked like lizard skin at 0.6 m. Drawing 30 000 short strokes that follow the hair's growth into the shell texture fixed it.
 - **Few, wide beard cards.** 17 mm cards with a straight root edge looked like stuck-on leaves. Rule: narrow cards (about 10 mm), ragged roots, twice as many with one segment each, over painted stubble in three tones.
 - **Eyebrows as cards.** Rectangular ends showed at any width. Painted strokes hold up at 1 m; only the two bushy fighters keep cards.
-- **Garment edges cut on the body mesh.** Necklines followed the coarse triangles and came out wavy. Rule: split the triangles the edge crosses before cutting.
+- **Smoothing a garment after cutting it.** Necklines came out as a zigzag. Splitting triangles along the cut and straightening the cut's formula did not help; the smoothing pass was sliding the edge vertices sideways. Rule: after a cut, move cloth only along its normals.
 - **Blender calls on worker threads.** Drawing text from a painter that runs in a thread pool crashed Blender with an access violation. Rule: make every Blender datablock before the threads start.
+- **Strong brow targets on an East Asian face.** Angled brows, fuller lips and rounder cheeks together turned Tanaka into a caricature. Rule: check every face for stereotypes before polishing it; his is built on bone (cheek, jaw, nose bridge) with flat brows.
+- **Bones turned to fit each body.** Hands and feet were 6 to 13 degrees off when shared clips played, because every fighter's rest pose was fitted on its own. Rule: hand, foot, ball and head bones copy their rest orientation from the base rig (`rest.json`).
+- **Tools and assets in the temp folder.** Windows cleaned out files with old dates after the laptop woke, including Blender's own Python library, in the middle of a build. Rule: unpack with fresh dates (`unzip -DD`) or outside the temp folder.

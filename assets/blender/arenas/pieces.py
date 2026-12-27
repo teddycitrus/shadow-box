@@ -300,3 +300,19 @@ def speaker_stack(k, x, y, z, n=6, rz=0):
             a += 5
             zz -= .28 * math.cos(math.radians(a))
             yy += .28 * math.sin(math.radians(a))
+
+
+def wall_clock(k, x, y, z, r=.19):
+    """Round clock on a wall facing -y, stopped at ten past ten."""
+    ring = lambda q, d: np.array([(x + math.cos(a) * q, y - d, z + math.sin(a) * q) for a in (i / 28 * math.tau for i in range(28))])
+    k.loft([ring(r * 1.10, 0), ring(r * 1.12, .035), ring(r * 1.05, .052), ring(r * .98, .048), ring(r * .97, .030)], 'paint', '#2c2f33')
+    k.add(ring(r * .98, .030), [list(range(28))], 'rope', col='#e9e4d4')
+    for i in range(12):
+        a = i / 12 * math.tau
+        L = .028 if i % 3 == 0 else .016
+        q = r * .88 - L / 2
+        k.box((x + math.sin(a) * q, y - .032, z + math.cos(a) * q), (.010 if i % 3 == 0 else .006, .003, L), 'paint', '#1b1c1e', r=(0, math.degrees(a), 0))
+    for deg, L, w in ((305, .095, .014), (62, .145, .010)):
+        a = math.radians(deg)
+        k.box((x + math.sin(a) * L * .42, y - .037, z + math.cos(a) * L * .42), (w, .004, L), 'paint', '#17181a', r=(0, deg, 0))
+    k.box((x, y - .039, z), (.018, .006, .018), 'paint', '#a02020', b=.004)

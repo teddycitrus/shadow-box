@@ -12,7 +12,7 @@ from PIL import Image
 PROPS, OUT = sys.argv[1:3]
 # prop: cell size
 USE = {
-    'gym': {'boombox': 256, 'wall_clock': 256, 'korean_fire_extinguisher_01': 256, 'metal_stool_01': 256, 'wooden_stool_01': 256, 'painted_wooden_bench': 512,
+    'gym': {'boombox': 256, 'korean_fire_extinguisher_01': 256, 'metal_stool_01': 256, 'wooden_stool_01': 256, 'painted_wooden_bench': 512,
             'metal_trash_can': 512, 'wooden_bucket_01': 256, 'hanging_industrial_lamp': 256, 'ladder_sectioned_01': 256, 'metal_tool_chest': 256,
             'Television_01': 512, 'cardboard_box_01': 256, 'metal_office_desk': 256, 'worn_metal_rack': 512, 'SchoolChair_01': 256,
             'modular_industrial_pipes_01': 512, 'power_box_01': 256, 'potted_plant_01': 256},

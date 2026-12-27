@@ -103,10 +103,32 @@ async function clip(n: number): Promise<void> {
   const punches: { t: number; hand: Hand; type: string; level: string }[] = [];
   let next = between(0.4, 1.2), queue = 0;
   const lively = rnd() < 0.8;
+  // Everybody sways and steps; about half weave hard with the gloves at the face, which is not a punch.
+  const weaver = rnd() < 0.5;
+  const sway = weaver ? between(0.4, 1.1) : between(0.05, 0.35), step = between(0.02, weaver ? 0.3 : 0.15);
+  const goal = { x: 0, y: 0, px: 0, pz: 0, turn: 0 }, now = { x: 0, y: 0, px: 0, pz: 0, turn: 0 };
+  const facing = f.object.rotation.y;
+  let shift = 0, quick = 8;
+  const move = (t: number, dt: number) => {
+    if (t >= shift) {
+      goal.x = between(-1, 1) * sway;
+      goal.y = Math.max(0, between(-0.6, 1)) * sway * 0.9;
+      goal.px = between(-1, 1) * step;
+      goal.pz = between(-1, 1) * step;
+      goal.turn = between(-0.25, 0.25) * sway;
+      quick = between(4, 16);
+      shift = t + between(0.2, weaver ? 0.7 : 1.4);
+    }
+    const k = 1 - Math.exp(-dt * quick);
+    for (const a of ['x', 'y', 'px', 'pz', 'turn'] as const) now[a] += (goal[a] - now[a]) * k;
+    f.setLean(now.x, now.y);
+    f.object.position.set(now.px, 0, now.pz);
+    f.object.rotation.y = facing + now.turn;
+  };
   const act = (t: number) => {
     if (t < next) return;
     const r = rnd();
-    if (lively && (queue > 0 || r < 0.62)) {
+    if (lively && (queue > 0 || r < (weaver ? 0.4 : 0.62))) {
       if (!queue) queue = Math.floor(between(1, 5));
       queue--;
       const type = pick(TYPES), hand = handFor(type, ROSTER[id].stance), target = rnd() < 0.8 ? 'head' : 'body';
@@ -117,7 +139,7 @@ async function clip(n: number): Promise<void> {
       punches.push({ t: t + ms / 1000, hand, type: kind(type), level: target });
       next = t + ms / 1000 + (queue ? between(0.05, 0.3) : between(0.4, 1.4));
     } else if (r < 0.8) {
-      const d = pick(['guard', 'low', 'duck', 'left', 'right', 'open', 'open'] as const);
+      const d = pick(weaver ? (['guard', 'guard', 'guard', 'duck', 'left', 'right', 'open'] as const) : (['guard', 'low', 'duck', 'left', 'right', 'open', 'open'] as const));
       f.setDefense({ guard: d === 'guard', low: d === 'low', duck: d === 'duck', slip: d === 'left' || d === 'right' ? d : 'none' });
       next = t + between(0.3, 1.1);
     } else if (r < 0.9) {
@@ -140,7 +162,9 @@ async function clip(n: number): Promise<void> {
     renderer.setRenderTarget(sum);
     renderer.clear();
     for (let s = 0; s < SUB; s++) {
-      f.update(s ? (dt * shutter) / SUB : dt * (1 - (shutter * (SUB - 1)) / SUB));
+      const part = s ? (dt * shutter) / SUB : dt * (1 - (shutter * (SUB - 1)) / SUB);
+      move(t, part);
+      f.update(part);
       for (const h of hands) h.scale.setScalar(fist);
       if (i < 0) continue;
       renderer.setRenderTarget(one);

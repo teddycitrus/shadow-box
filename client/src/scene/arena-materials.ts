@@ -145,6 +145,7 @@ const LIT_FRAG = /* glsl */ `
   uniform sampler2D map;
   uniform sampler2D lightMap;
   uniform float uScale;
+  uniform float uSelf;
   uniform vec3 uLight;
   varying vec2 vUv;
   varying vec2 vLm;
@@ -181,7 +182,7 @@ const LIT_FRAG = /* glsl */ `
       // Shadows cut strong light down to what the room has left, so they fade out where it is dim anyway.
       lm = mix(min(lm * 0.74, uShadow * uLight), lm, getShadowMask());
     #endif
-    vec3 c = t.rgb * vCol * lm;
+    vec3 c = t.rgb * vCol * (lm + uSelf * uLight);
     #ifdef WET
       vec2 q = vWorld.xz;
       float n = texture2D(uNoise, q * 0.055).r * 0.65 + texture2D(uNoise, q * 0.21 + 0.3).g * 0.35;
@@ -269,7 +270,9 @@ const SHAFT_FRAG = /* glsl */ `
     float bars = 0.72 + 0.28 * sin(vUv.y * 37.0);
     // Sheets end above the canvas; a hard cut there gives the trick away.
     bars *= smoothstep(0.05, 1.3, vWorld.y);
-    gl_FragColor = vec4(vCol * uGlow * uK * edge * along * bars * (0.35 + d) * smoothstep(0.05, 0.5, face) * smoothstep(0.4, 2.5, vDist), 1.0);
+    // Cameras over on the window side stand among the sheets and would see all of them stacked up.
+    along *= smoothstep(-6.6, -4.4, cameraPosition.x);
+    gl_FragColor = vec4(vCol * uGlow * uK * edge * along * bars * (0.35 + d) * smoothstep(0.05, 0.5, face) * smoothstep(0.5, 6.0, vDist), 1.0);
     ${OUTPUT}
   }`;
 
@@ -338,6 +341,8 @@ export function bakedMaterial(src: THREE.MeshStandardMaterial, kind: Kind, u: Ar
       uLight: receive || kind === 'rope' ? u.uRing : u.uLight,
       lightMap: { value: lm },
       uScale: { value: (src.userData.lm as number | undefined) ?? 1 },
+      // The apron is backlit vinyl; the lamps above the ring never reach it.
+      uSelf: { value: name === 'apron' ? 0.3 : 0 },
       uShadow: { value: new THREE.Color(shade) },
     },
     vertexShader: VERT,

@@ -176,7 +176,7 @@ def back_wall(k):
         for i, c in enumerate(('#ff2a18', '#4a3a08', '#0a3a14')):
             k.box((-1.64 + i * .09, y - .128, 1.84), (.055, .012, .055), 'em_lamp', c)
     with k.part('boards'):
-        k.prop('wall_clock', 0, y - .05, 1.98, s=1.15)
+        P.wall_clock(k, 0, y - .01, 1.98)
     with k.part('hooks', 1.3):
         # Peg rail with gloves and ropes, low and to the sides of the opponent.
         for x0, n in ((-1.95, 5), (.75, 5)):

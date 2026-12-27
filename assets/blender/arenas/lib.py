@@ -290,15 +290,18 @@ class Kit:
             uv, mi, imgs = d[f'u{i}'].copy(), d[f'm{i}'], d[f'i{i}']
             uv -= np.floor(uv.mean(1, keepdims=True))
             uv = np.clip(uv, 0.004, .996)
+            keep = np.ones(len(mi), bool)
             for j, im in enumerate(imgs):
                 c = self.cells.get(os.path.basename(str(im)))
                 if c is None:
-                    if (mi == j).any():
+                    # Clear glass has no colour map; without a cell it would show the whole atlas.
+                    if str(im) and (mi == j).any():
                         print('KIT no atlas cell for', name, im)
+                    keep &= mi != j
                     continue
                 k = mi == j
                 uv[k] = uv[k] * (c[2], c[3]) + (c[0], c[1])
-            self.add(d[f'v{i}'] + o, d[f't{i}'].tolist(), 'props', uvs=uv, col=col, smooth=True, m=M)
+            self.add(d[f'v{i}'] + o, d[f't{i}'][keep].tolist(), 'props', uvs=uv[keep], col=col, smooth=True, m=M)
 
     def person(self, model, x, y, z, rz=0, tint=None):
         """A 3D person from people3d.py standing or sitting at floor height z, facing the player when rz is 0."""

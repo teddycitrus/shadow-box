@@ -260,7 +260,7 @@ def build(h, d, box, size, frames=50):
     free = pos.copy()
     for r in range(G.R1 + 1):
         dr = r / G.R1 * (d['waist'] - d['crotch'])
-        k = 0.006 * smoothstep(d.get('band', 0.045) - d.get('band_over', 0.012) - dr, 0.0, 0.006)
+        k = 0.012 * smoothstep(d.get('band', 0.045) - d.get('band_over', 0.012) - dr, 0.0, 0.006)
         ids = G.up[r]
         c = pos[ids].mean(0)
         o = unit((pos[ids] - c) * [1, 1, 0])
@@ -285,6 +285,10 @@ def build(h, d, box, size, frames=50):
         rows, cols = idx.shape
         rr = np.unique(np.concatenate([np.arange(0, rows, sr), [rows - 1]]))
         cc = np.arange(0, cols + 1, sc_)
+        if name == 'up':
+            # No cloth behind the waistband: the two bend differently and it would show through.
+            first = (d.get('band', 0.045) - d.get('band_over', 0.012) - 0.012) / ((d['waist'] - d['crotch']) / (rows - 1))
+            rr = np.concatenate([[int(max(first, 0))], rr[rr > max(first, 0) + 0.5]])
         P3 = pos[idx]
         # Each light vertex averages its neighbourhood, so folds thin out instead of aliasing.
         def soft(a):
@@ -324,7 +328,10 @@ def build(h, d, box, size, frames=50):
     wb = body_weights(h, v, ['pelvis', 'spine_01', 'spine_02'])
     wb = 0.5 * wb + 0.25 * (np.roll(wb, 1, 0) + np.roll(wb, -1, 0))
     wtop = np.concatenate([sample_grid(wt[G.up], np.zeros(m), ang)] * len(prof))
-    parts.append(Part('Band', 'kit', v, q, uvb, 0.35 * wb + 0.65 * wtop, n=nn))
+    # Its top edge moves with the waist, its lower edge with the cloth.
+    follow = np.repeat(np.linspace(0.85, 0.15, len(prof)), m)[:, None]
+    wband = wb * follow + wtop * (1 - follow)
+    parts.append(Part('Band', 'kit', v, q, uvb, wband, n=nn))
 
     def painter(img_base, img_nrm, img_orm, ao_fn):
         for p, (name, idx, bx) in zip(parts[:3], info):

@@ -24,6 +24,8 @@ import { WebcamBox } from '../ui/webcam.ts';
 
 const EYE = new THREE.Vector3(0, 1.6, 0.62);
 const OPP_Z = -0.62;
+/** The gaze rests this far below the opponent's head, within these heights. */
+const GAZE = { below: 0.05, min: 1.18, max: 1.6 };
 /** The hardest punch in the game, for scaling reactions (a countered uppercut to the head). */
 const MAX_DAMAGE = 13;
 
@@ -108,6 +110,8 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
   let foeBody: Body = NEUTRAL;
   let ans: Answer = 'open';
   let downK = 0;
+  /** Height the player looks at; follows how tall the opponent stands, not every duck. */
+  let gaze = 1.45;
   let lastSent = '';
   const mine = new ConditionTracker(), theirs = new ConditionTracker();
   const spot = new THREE.Vector3(), tmp = new THREE.Vector3();
@@ -307,7 +311,11 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
     const down = my?.status === 'down' ? 1 : 0;
     downK += (down - downK) * Math.min(1, dt * (down ? 3 : 1.6));
     stage.cameraBase.position.set(EYE.x, EYE.y - downK * 1.2, EYE.z + downK * 0.35);
-    stage.cameraBase.target.set(0, 1.45 + downK * 1.4, OPP_Z);
+    if (foe && them?.status !== 'down') {
+      const want = Math.min(GAZE.max, Math.max(GAZE.min, centre('head').y - GAZE.below));
+      gaze += (want - gaze) * (1 - Math.exp(-dt / (live ? 2.5 : 0.4)));
+    }
+    stage.cameraBase.target.set(0, gaze + downK * (2.85 - gaze), OPP_Z);
     arms.object.visible = downK < 0.5;
 
     if (foe) {

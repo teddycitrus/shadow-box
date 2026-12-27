@@ -101,10 +101,13 @@ function patchHair(m: THREE.MeshStandardMaterial): void {
   m.side = THREE.DoubleSide;
   m.alphaToCoverage = true;
   m.onBeforeCompile = (s: Shader) => {
-    s.fragmentShader = s.fragmentShader.replace(
-      '#include <normal_fragment_begin>',
-      THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'),
-    );
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))
+      // Smaller mip levels average strands with gaps and fall under the cutoff, so hair would thin out with distance.
+      .replace('#include <map_fragment>', /* glsl */ `#include <map_fragment>
+	vec2 hairTexel = vMapUv * vec2( textureSize( map, 0 ) );
+	vec2 hairDx = dFdx( hairTexel ), hairDy = dFdy( hairTexel );
+	diffuseColor.a *= 1.0 + 0.45 * max( 0.0, 0.5 * log2( max( dot( hairDx, hairDx ), dot( hairDy, hairDy ) ) ) );`);
   };
   m.customProgramCacheKey = () => 'fighter-hair';
 }

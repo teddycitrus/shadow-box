@@ -98,15 +98,20 @@ const CARD_VERT = /* glsl */ `
     // People on their feet have their own calm poses.
     if (aTint.w > 0.5 && frame < 3.5) frame = 6.0 + step(0.62, bold);
     vCell = vec2(aWho.x, floor(frame + 0.5));
-    vUv = vec2(aWho.y > 0.5 ? 1.0 - uv.x : uv.x, uv.y);
+    // Each pose gets only the part of its cell it fills. Empty card pixels were most of the crowd's cost.
+    vec2 fill = frame < 3.5 ? vec2(0.82, 0.58) : frame < 4.5 ? vec2(0.91, 0.95) : vec2(0.71, 0.79);
+    vec2 q = vec2(0.5 + position.x * fill.x, (position.y + 0.5) * fill.y);
+    vUv = vec2(aWho.y > 0.5 ? 1.0 - q.x : q.x, q.y);
     vTint = aTint.rgb;
     vec3 at = aAt;
     float hop = up * abs(sin(uTime * (6.0 + 2.0 * bold) + ph * 20.0)) * 0.10 * e;
     vec3 f = cameraPosition - at;
     vec3 right = normalize(vec3(f.z, 0.0, -f.x));
     float sway = sin(uTime * (0.7 + bold) + ph * 30.0) * 0.012 * (1.0 + 3.0 * e);
-    vec3 p = at + right * (position.x * ${CARD_W}.0 * aWho.z + sway * uv.y * 2.0);
-    p.y += (${CARD_Y} + (position.y + 0.5) * ${CARD_H}.0) * aWho.z + hop;
+    vec3 p = at + right * ((q.x - 0.5) * ${CARD_W}.0 * aWho.z + sway * q.y * 2.0);
+    p.y += (${CARD_Y} + q.y * ${CARD_H}.0) * aWho.z + hop;
+    // From straight above a card looks like somebody lying down; the overhead camera folds those away.
+    p = mix(p, at, smoothstep(0.85, 0.95, f.y / max(0.1, length(f.xz))));
     vAt = at.xz;
     vec4 mv = viewMatrix * vec4(p, 1.0);
     vDist = length(mv.xyz);
@@ -301,6 +306,37 @@ export function buildBodies(models: Map<string, THREE.BufferGeometry>, skin: THR
   }));
   mesh.frustumCulled = false;
   mesh.name = 'crowd-bodies';
+  return mesh;
+}
+
+/** Soft dark spots under people, who are not part of the bake. spots: x, y, z, radius each. */
+export function buildContacts(spots: number[]): THREE.Mesh {
+  const g = new THREE.InstancedBufferGeometry();
+  const quad = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
+  g.index = quad.index;
+  g.setAttribute('position', quad.getAttribute('position'));
+  g.setAttribute('aSpot', new THREE.InstancedBufferAttribute(new Float32Array(spots), 4));
+  g.instanceCount = spots.length / 4;
+  const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
+    name: 'contacts',
+    vertexShader: /* glsl */ `
+      attribute vec4 aSpot;
+      varying vec2 vP;
+      void main() {
+        vP = position.xz;
+        gl_Position = projectionMatrix * viewMatrix * vec4(aSpot.xyz + vec3(position.x * aSpot.w, 0.025, position.z * aSpot.w), 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec2 vP;
+      void main() {
+        float k = max(0.0, 1.0 - dot(vP, vP));
+        gl_FragColor = vec4(0.0, 0.0, 0.0, 0.72 * k * k);
+      }`,
+    transparent: true,
+    depthWrite: false,
+  }));
+  mesh.frustumCulled = false;
+  mesh.name = 'contacts';
   return mesh;
 }
 

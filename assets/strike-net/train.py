@@ -17,6 +17,8 @@ arg = lambda k, d: type(d)(A[A.index(k) + 1]) if k in A else d
 DATA = A[0] if A and not A[0].startswith('-') else '.'
 # Keep in step with client/src/tracking/strike-net.ts.
 N, SPAN, UP, STEPS = 48, 3.6, 1.95, [0, .034, .068, .102, .17]
+# The game averages this many networks.
+COUNT = arg('--nets', 3)
 KIND = {'straight': 0, 'hook': 1, 'uppercut': 2}
 JOINTS = ['nose', 'lEar', 'rEar', 'lShoulder', 'rShoulder', 'lElbow', 'rElbow', 'lWrist', 'rWrist']
 SWAP = [0, 2, 1, 4, 3, 6, 5, 8, 7]
@@ -162,8 +164,8 @@ class Net(nn.Module):
         return s.o(s.d(F.relu(s.m(torch.cat([a, b], 1)))))
 
 
-def train(clips, epochs, mix=.5, per=6000, size=(44, 48, 36)):
-    torch.manual_seed(arg('--seed', 1))
+def train(clips, epochs, mix=.5, per=6000, size=(40, 56, 32), seed=1):
+    torch.manual_seed(seed)
     net, bank, B = Net(), Bank(clips), sum(size)
     opt = torch.optim.AdamW(net.parameters(), 2e-3, weight_decay=2e-2)
     sch = torch.optim.lr_scheduler.OneCycleLR(opt, 4e-3, epochs * (per // B))
@@ -191,7 +193,9 @@ def train(clips, epochs, mix=.5, per=6000, size=(44, 48, 36)):
         k[r > .85] = 0
         y, kind = torch.tensor([x[3] for x in b], dtype=torch.float32), torch.tensor([x[4] for x in b])
         o = net(im, k)
-        loss = F.binary_cross_entropy_with_logits(o[:, 0], y * .96 + .02)
+        # Easy frames soon teach nothing; weigh each by how wrong it still is.
+        each = F.binary_cross_entropy_with_logits(o[:, 0], y * .96 + .02, reduction='none')
+        loss = (each * (torch.sigmoid(o[:, 0].detach()) - y).abs().clamp(.15)).mean() * 2.5
         if (kind >= 0).any(): loss = loss + .5 * F.cross_entropy(o[kind >= 0, 1:], kind[kind >= 0])
         opt.zero_grad(); loss.backward(); opt.step(); sch.step()
     return net.eval()
@@ -239,9 +243,9 @@ def summary(rs):
     return f'found {h}/{n} ({100 * h / max(1, n):.1f}%), false {e} ({60 * e / s:.1f} a minute), median {d[len(d) // 2]:.0f} ms from full extension'
 
 
-def export(net, path):
+def export(nets, path):
     head, body, at = [], [], 0
-    for k, v in net.state_dict().items():
+    for k, v in [(f'{i}.{k}', v) for i, net in enumerate(nets) for k, v in net.state_dict().items()]:
         v = v.numpy().astype(np.float32)
         s = max(1e-8, float(np.abs(v).max()) / 32767)
         q = np.round(v.reshape(-1) / s).astype('<i2')
@@ -261,7 +265,7 @@ if __name__ == '__main__':
     if '--cv' in A:
         res = {}
         for who in arg('--folds', '').split(',') if '--folds' in A else sorted({c.person for c in real}):
-            nets = [train([c for c in real if c.person != who] + syn, epochs)]
+            nets = [train([c for c in real if c.person != who] + syn, epochs, seed=i) for i in range(COUNT)]
             for c in real:
                 if c.person == who: res[c.name] = (c, run(nets, c))
             print(f'  held out {who} ({time.time() - t0:.0f} s)', flush=True)
@@ -273,6 +277,6 @@ if __name__ == '__main__':
             r = score(c, fires(c, P, .65)); print(f"  {c.name:26} {r['hit']}/{r['n']} missed {' '.join(r['miss'])} extra {' '.join(r['extra'])}")
         np.save(f"{DATA}/{arg('--out', 'cv.npy')}", {n: P for n, (c, P) in res.items()}, allow_pickle=True)
     if '--final' in A:
-        net = train(real + syn, epochs)
-        export(net, arg('--final', ''))
-        print('on its own training data (not a score):', summary([score(c, fires(c, run([net], c), .65)) for c in real if c.imgs is not None]))
+        nets = [train(real + syn, epochs, seed=i) for i in range(COUNT)]
+        export(nets, arg('--final', ''))
+        print('on its own training data (not a score):', summary([score(c, fires(c, run(nets, c), .65)) for c in real if c.imgs is not None]))

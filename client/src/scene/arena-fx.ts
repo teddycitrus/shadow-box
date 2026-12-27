@@ -226,8 +226,9 @@ export function buildHalos(spec: ArrayLike<number>, u: ArenaUniforms): THREE.Poi
       attribute float aSize;
       varying vec3 vCol;
       void main() {
-        vCol = aCol;
         vec4 mv = viewMatrix * vec4(position, 1.0);
+        // A glow right in front of the lens would white out the picture.
+        vCol = aCol * smoothstep(aSize * 0.8, aSize * 2.2, -mv.z);
         gl_Position = projectionMatrix * mv;
         // A little closer than the lamp, so its own housing does not cut the glow.
         gl_Position.z -= 0.008 * gl_Position.w * clamp(aSize / -mv.z, 0.0, 0.3);

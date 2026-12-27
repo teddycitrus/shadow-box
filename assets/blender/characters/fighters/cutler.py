@@ -26,7 +26,7 @@ FIGHTER = {
         '*-upperarm-muscle-incr': 0.35, '*-lowerarm-muscle-incr': 0.8, '*-lowerarm-scale-horiz-incr': 0.2, 'stomach-pregnant-incr': 0.08, 'stomach-tone-decr': 0.2,
     },
     'sculpt': lk.cauliflower((1, -1), 0.9, 3),
-    'cut': {'boot': 0.150}, 'refine': 0.0016, 'refine_body': 0.0025, 'glove_tris': 1300,
+    'cut': {'boot': 0.150}, 'refine': 0.0024, 'refine_body': 0.0040, 'glove_tris': 1220,
     'skin': {
         'seed': 71, 'base': {'old_caucasian_male': 1.0}, 'tone': '#c8967a', 'contrast': 1.15, 'muscle': 0.6, 'ripped': 0.3, 'tan': 0.55, 'tan_color': '#b87750', 'photo_relief': 0.95,
         'redness': 0.75, 'flush': '#bd4c37', 'lips': '#9d6257', 'nipple': '#8a5648', 'socket': '#a3706a', 'eye_shadow': 0.85, 'veins': 1.3, 'sweat': 0.55, 'freckles': 0.18, 'freckle_color': '#9a6848',

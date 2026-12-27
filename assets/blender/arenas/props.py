@@ -11,7 +11,7 @@ import numpy as np
 SRC, OUT, *ONLY = sys.argv[sys.argv.index('--') + 1:]
 # name: (target triangles, optional name filter for sets that hold several pieces)
 PROPS = {
-    'boombox': (700, None), 'standing_chalkboard_01': (160, None), 'wall_clock': (240, None), 'korean_fire_extinguisher_01': (600, None),
+    'boombox': (700, None), 'standing_chalkboard_01': (160, None), 'korean_fire_extinguisher_01': (600, None),
     'metal_stool_01': (520, None), 'metal_stool_02': (520, None), 'wooden_stool_01': (420, None), 'plastic_monobloc_chair_01': (700, None),
     'exterior_aircon_unit': (700, None), 'portable_generator': (1500, None), 'power_box_01': (300, None), 'utility_box_01': (220, None),
     'utility_box_02': (260, None), 'painted_wooden_bench': (260, None), 'metal_trash_can': (700, None), 'wooden_bucket_01': (420, None),

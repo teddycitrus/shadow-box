@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { buildBodies, buildCards, buildFlashes, crowdLight, type CrowdLight, type Placement } from './arena-crowd.ts';
+import { buildBodies, buildCards, buildContacts, buildFlashes, crowdLight, type CrowdLight, type Placement } from './arena-crowd.ts';
 import { buildBeams, buildDust, buildHalos, buildPuffs, type Beam, type Puff } from './arena-fx.ts';
 import { arenaUniforms, bakedMaterial, makeWet, type ArenaUniforms } from './arena-materials.ts';
 
@@ -51,6 +51,8 @@ interface ArenaSpec {
   fill: { sky: number; ground: number; k: number };
   env: number;
   crowd: { front: number; frontK: number; frontAt: [number, number, number]; reach: number; rimL: number; rimLK: number; rimR: number; rimRK: number; ambient: number; ambientK: number };
+  /** How far moods may recolour the rims, 0 to 1. Low where a rim doubles as light on the fighter's front. */
+  moodRims: number;
   /** Whether spotlights roam over the stands. */
   sweeps: boolean;
   flashes: number;
@@ -74,6 +76,7 @@ const SPECS: Record<ArenaId, ArenaSpec> = {
     env: 0.55,
     crowd: { front: 0xffe2c0, frontK: 1.7, frontAt: [0, 5.5, 0], reach: 8.5, rimL: 0x3f63ff, rimLK: 0.42, rimR: 0xc23cff, rimRK: 0.3, ambient: 0x5a6cb0, ambientK: 0.055 },
     shade: 0xa09c9c,
+    moodRims: 1,
     sweeps: true,
     flashes: 90,
     beams: [],
@@ -89,6 +92,7 @@ const SPECS: Record<ArenaId, ArenaSpec> = {
     env: 0.6,
     crowd: { front: 0xffe0b4, frontK: 1.3, frontAt: [-20, 11, 1], reach: 60, rimL: 0xffdca8, rimLK: 0.5, rimR: 0xbcd6ff, rimRK: 0.35, ambient: 0xc9c4b8, ambientK: 0.34 },
     shade: 0x9aa0ac,
+    moodRims: 0.22,
     sweeps: false,
     flashes: 0,
     beams: [],
@@ -105,6 +109,7 @@ const SPECS: Record<ArenaId, ArenaSpec> = {
     env: 0.7,
     crowd: { front: 0xffd8b0, frontK: 0.95, frontAt: [0, 4.5, 0], reach: 9, rimL: 0xff4f9a, rimLK: 0.5, rimR: 0x40b4ff, rimRK: 0.5, ambient: 0x6a6fa8, ambientK: 0.12 },
     shade: 0x6c6680,
+    moodRims: 1,
     sweeps: false,
     flashes: 14,
     beams: [],
@@ -175,6 +180,9 @@ function loadPeople(): Promise<People> {
   });
 }
 
+/** Metres around the middle of the ring that the shadow map covers. */
+const SHADOW_REACH = 2.1;
+
 /** The same four lights in every arena, so swapping arenas never recompiles the fighters' shaders. */
 function lightRig(id: ArenaId): FighterLights {
   const s = SPECS[id];
@@ -182,12 +190,15 @@ function lightRig(id: ArenaId): FighterLights {
   key.position.set(...s.key.at);
   key.target.position.set(0, 0.6, -0.2);
   key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.mapSize.set(512, 512);
   key.shadow.camera.near = 2;
   key.shadow.camera.far = 14;
-  key.shadow.radius = 6;
+  // three spreads five dithered taps over the radius. Past one texel the dither shows as dots on skin, so the
+  // softness comes from the texel instead: about 8 mm, with the map covering the fighters and not the whole ring.
+  key.shadow.focus = Math.atan(SHADOW_REACH / key.position.distanceTo(key.target.position)) / s.key.angle;
+  key.shadow.radius = 1;
   key.shadow.bias = -0.0006;
-  key.shadow.normalBias = 0.02;
+  key.shadow.normalBias = 0.03;
   const rim = (l: LightSpec) => {
     const d = new THREE.DirectionalLight(l.color, l.k);
     d.position.set(...l.at);
@@ -209,8 +220,11 @@ function freeze(o: THREE.Object3D): void {
   });
 }
 
-/** Loads one arena, puts it in the scene with its lights and reflections, and returns its controls. */
-export async function loadArena(id: ArenaId, scene: THREE.Scene, renderer: THREE.WebGLRenderer): Promise<Arena> {
+/**
+ * Loads one arena, puts it in the scene with its lights and reflections, and returns its controls.
+ * `clear` runs right before it appears, to take away whatever stood in for it.
+ */
+export async function loadArena(id: ArenaId, scene: THREE.Scene, renderer: THREE.WebGLRenderer, clear?: () => void): Promise<Arena> {
   const spec = SPECS[id];
   const [gltf, people] = await Promise.all([new GLTFLoader().loadAsync(`/arenas/${id}.glb`), loadPeople()]);
   const u = arenaUniforms(spec.fog.color, spec.fog.start, spec.fog.density, spec.fog.max);
@@ -258,6 +272,15 @@ export async function loadArena(id: ArenaId, scene: THREE.Scene, renderer: THREE
     group.add(b);
     own.push(b.geometry, b.material as THREE.Material);
   }
+  // Seated rows hide their own floor; people on their feet and ringside need grounding.
+  const feet = bodies.flatMap(([, x, y, z]) => [x, y, z, 0.55]);
+  for (let i = 0; i < seats.length; i += 4) if (seats[i + 3]) feet.push(seats[i], seats[i + 1], seats[i + 2], 0.45);
+  if (feet.length) {
+    const c = buildContacts(feet);
+    c.renderOrder = 2;
+    group.add(c);
+    own.push(c.geometry, c.material as THREE.Material);
+  }
   const spots: THREE.Vector3[] = [];
   for (let i = 0; i < seats.length; i += 4) spots.push(new THREE.Vector3(seats[i], seats[i + 1] + (seats[i + 3] ? 1.62 : 1.3), seats[i + 2]));
   const flashes = spec.flashes && spots.length ? buildFlashes(spots, spec.flashes, 11) : null;
@@ -295,10 +318,10 @@ export async function loadArena(id: ArenaId, scene: THREE.Scene, renderer: THREE
   const probe = new THREE.CubeCamera(0.3, 200, cube);
   probe.position.copy(at);
   probe.updateMatrixWorld(true);
-  const clear = renderer.getClearColor(new THREE.Color()), clearA = renderer.getClearAlpha();
+  const clearColor = renderer.getClearColor(new THREE.Color()), clearAlpha = renderer.getClearAlpha();
   renderer.setClearColor(spec.background, 1);
   probe.update(renderer, group as unknown as THREE.Scene);
-  renderer.setClearColor(clear, clearA);
+  renderer.setClearColor(clearColor, clearAlpha);
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envTarget = pmrem.fromCubemap(cube.texture);
   pmrem.dispose();
@@ -315,17 +338,21 @@ export async function loadArena(id: ArenaId, scene: THREE.Scene, renderer: THREE
   const rimAColor = lights.rimA.color.clone(), rimBColor = lights.rimB.color.clone();
   const gold = new THREE.Color(0xffb43a), alarm = new THREE.Color(0xff1e24);
 
+  // Compiled against the lights already in the scene, which are the same four, then swapped within one frame.
+  await renderer.compileAsync(group, new THREE.PerspectiveCamera(), scene).catch(() => undefined);
+  clear?.();
   scene.add(group, ...rig);
   scene.background = new THREE.Color(spec.background);
   scene.environment = envTarget.texture;
   scene.environmentIntensity = spec.env;
   scene.fog = null;
-  await renderer.compileAsync(group, new THREE.PerspectiveCamera(), scene).catch(() => undefined);
 
   let mood: ArenaMood = 'normal';
   /** How far each mood has faded in. */
   const mix = { knockdown: 0, final: 0 };
   let excitement = 0;
+  /** Where the roaming spotlights are on their paths; runs faster when the crowd is loud. */
+  let roam = 0;
   const rope = Array.from({ length: 4 }, () => ({ x: 0, v: 0 }));
   const tint = new THREE.Color();
   const fog = u.uFogColor.value.clone();
@@ -350,10 +377,11 @@ export async function loadArena(id: ArenaId, scene: THREE.Scene, renderer: THREE
       u.uGlow.value.setRGB(1 + 0.25 * fin - 0.45 * kd, 1 + 0.12 * fin - 0.62 * kd, 1 - 0.05 * fin - 0.55 * kd);
       const pulse = 0.5 + 0.5 * Math.sin(t * 5.2);
       lights.key.intensity = base.key * (1 + 0.05 * fin);
-      lights.rimA.color.copy(rimAColor).lerp(gold, fin * 0.75).lerp(alarm, kd * 0.9);
-      lights.rimB.color.copy(rimBColor).lerp(gold, fin * 0.45).lerp(alarm, kd * 0.75);
-      lights.rimA.intensity = base.rimA * (1 + 0.5 * fin + kd * (0.4 + 0.8 * pulse));
-      lights.rimB.intensity = base.rimB * (1 + 0.35 * fin + kd * (0.4 + 0.8 * (1 - pulse)));
+      const mr = spec.moodRims;
+      lights.rimA.color.copy(rimAColor).lerp(gold, fin * 0.75 * mr).lerp(alarm, kd * 0.9 * mr);
+      lights.rimB.color.copy(rimBColor).lerp(gold, fin * 0.45 * mr).lerp(alarm, kd * 0.75 * mr);
+      lights.rimA.intensity = base.rimA * (1 + mr * (0.5 * fin + kd * (0.4 + 0.8 * pulse)));
+      lights.rimB.intensity = base.rimB * (1 + mr * (0.35 * fin + kd * (0.4 + 0.8 * (1 - pulse))));
       lights.fill.intensity = base.fill * (1 - 0.4 * kd);
       light.uFront.value.copy(front).multiplyScalar((1 - 0.62 * kd) * (1 + 0.25 * light.uExcite.value));
       light.uRimL.value.copy(rimL).lerp(tint.copy(gold).multiplyScalar(spec.crowd.rimLK * 2), fin * 0.8).lerp(tint.copy(alarm).multiplyScalar(spec.crowd.rimLK * 1.3), kd * 0.85).multiplyScalar(1 + 0.4 * light.uExcite.value);
@@ -361,9 +389,9 @@ export async function loadArena(id: ArenaId, scene: THREE.Scene, renderer: THREE
       u.uFogColor.value.copy(fog).lerp(tint.setRGB(0.05, 0.028, 0.008), fin * 0.45).lerp(tint.setRGB(0.028, 0.002, 0.004), kd * 0.8 * (spec.wet || spec.sweeps ? 1 : 0.3));
 
       if (spec.sweeps) {
-        const speed = 1 + 1.4 * light.uExcite.value;
+        roam += dt * (1 + 1.4 * light.uExcite.value);
         const on = 0.18 + 0.7 * light.uExcite.value + 0.25 * fin;
-        const a = t * 0.23 * speed, b = t * 0.19 * speed + 2.4;
+        const a = roam * 0.23, b = roam * 0.19 + 2.4;
         light.uSweepA.value.set(Math.sin(a) * 13, Math.cos(a * 0.8) * 13, 3.2, on);
         light.uSweepB.value.set(Math.sin(b) * 13, Math.cos(b * 0.9) * 13, 3.2, on);
       }
@@ -419,7 +447,9 @@ export function buildArena(scene: THREE.Scene, id: ArenaId = 'grand'): ArenaSlot
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(7.9, 7.9), new THREE.MeshStandardMaterial({ color: 0x4a4a4e, roughness: 0.95 }));
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
-  hold.add(floor, ...rigObjects(lightRig(id)));
+  const rig = lightRig(id);
+  const { key } = rig;
+  hold.add(floor, ...rigObjects(rig));
   scene.add(hold);
 
   let arena: Arena | null = null;
@@ -431,10 +461,13 @@ export function buildArena(scene: THREE.Scene, id: ArenaId = 'grand'): ArenaSlot
       before.call(scene, renderer, ...rest);
       // Out of the running frame: loading renders the reflection cube.
       setTimeout(() => {
-        loadArena(id, scene, renderer as THREE.WebGLRenderer).then((a) => {
+        const clear = () => {
           scene.remove(hold);
           floor.geometry.dispose();
           floor.material.dispose();
+          key.shadow.dispose();
+        };
+        loadArena(id, scene, renderer as THREE.WebGLRenderer, clear).then((a) => {
           arena = a;
           resolve(a);
         }, reject);

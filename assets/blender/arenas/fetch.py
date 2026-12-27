@@ -13,7 +13,7 @@ UA = {'User-Agent': 'arena-asset-fetch/1.0'}
 TEXTURES = """red_brick_plaster_patch_02 brick_wall_005 brick_wall_10 painted_worn_brick damaged_plaster old_wood_floor wooden_planks plywood
 concrete_floor_worn_001 concrete_wall_008 bitumen asphalt_02 rubber_tiles fabric_leather_01 rough_linen rusty_painted_metal green_metal_rust
 corrugated_iron_02 metal_plate dirty_carpet""".split()
-MODELS = """boombox standing_chalkboard_01 wall_clock korean_fire_extinguisher_01 metal_stool_01 metal_stool_02 wooden_stool_01 plastic_monobloc_chair_01
+MODELS = """boombox standing_chalkboard_01 korean_fire_extinguisher_01 metal_stool_01 metal_stool_02 wooden_stool_01 plastic_monobloc_chair_01
 exterior_aircon_unit portable_generator power_box_01 utility_box_01 utility_box_02 painted_wooden_bench metal_trash_can wooden_bucket_01
 hanging_industrial_lamp ladder_sectioned_01 metal_tool_chest Television_01 security_camera_01 cardboard_box_01 plastic_crate_01 worn_metal_rack
 SchoolChair_01 trashbag small_lpg_tank metal_office_desk wooden_table_02 wooden_crate_01 potted_plant_01 Barrel_01 flood_lights

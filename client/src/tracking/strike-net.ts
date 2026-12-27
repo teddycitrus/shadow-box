@@ -27,6 +27,13 @@ interface Moment {
 
 export type Weights = Record<string, { shape: number[]; data: Float32Array }>;
 
+/** How many networks a weights file holds; their raw outputs are averaged. */
+export function netCount(w: Weights): number {
+  let n = 0;
+  while (w[`${n}.o.bias`]) n++;
+  return n;
+}
+
 /** Weights file: a JSON header (name, shape, offset per tensor) after its length, then half floats. */
 export function readWeights(buf: ArrayBuffer): Weights {
   const n = new DataView(buf).getUint32(0, true);
@@ -190,19 +197,26 @@ export class StrikeNet {
     return out;
   }
 
-  /** The network itself; `im` is five normalized crops, `joints` five sets of nine points. */
+  /** The networks themselves; `im` is five normalized crops, `joints` five sets of nine points. */
   forward(im: Float32Array, joints: Float32Array): Reading {
+    const n = netCount(this.weights);
+    const y = new Float32Array(4);
+    for (let i = 0; i < n; i++) this.one(`${i}.`, im, joints).forEach((v, k) => (y[k] += v / n));
+    return reading(y, 0);
+  }
+
+  private one(net: string, im: Float32Array, joints: Float32Array): Float32Array {
     const w = this.weights;
-    let n = conv(im, STEPS.length, N, w, 'c1', 2, 2, this.a);
-    n = conv(this.a, 12, n, w, 'c2', 2, 1, this.b);
-    n = conv(this.b, 24, n, w, 'c3', 2, 1, this.c);
-    conv(this.c, 32, n, w, 'c4', 2, 1, this.d);
-    const f = dense(this.d, w, 'f1', true);
-    const g = dense(dense(joints, w, 'k1', true), w, 'k2', true);
+    let n = conv(im, STEPS.length, N, w, `${net}c1`, 2, 2, this.a);
+    n = conv(this.a, 12, n, w, `${net}c2`, 2, 1, this.b);
+    n = conv(this.b, 24, n, w, `${net}c3`, 2, 1, this.c);
+    conv(this.c, 32, n, w, `${net}c4`, 2, 1, this.d);
+    const f = dense(this.d, w, `${net}f1`, true);
+    const g = dense(dense(joints, w, `${net}k1`, true), w, `${net}k2`, true);
     const both = new Float32Array(f.length + g.length);
     both.set(f);
     both.set(g, f.length);
-    return reading(dense(dense(both, w, 'm', true), w, 'o', false), 0);
+    return dense(dense(both, w, `${net}m`, true), w, `${net}o`, false);
   }
 
   private crop(seen: Moment[], mirror: boolean): void {

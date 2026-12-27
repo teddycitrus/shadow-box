@@ -15,7 +15,7 @@ Models, decimated and packed into one atlas per arena: `Barrel_01`, `boombox`, `
 `metal_tool_chest`, `metal_trash_can`, `modular_airduct_rectangular_01`, `modular_industrial_pipes_01`,
 `painted_wooden_bench`, `plastic_crate_01`, `plastic_monobloc_chair_01`, `portable_generator`, `potted_plant_01`,
 `SchoolChair_01`, `security_camera_01`, `small_lpg_tank`, `Television_01`, `trashbag`, `utility_box_01`,
-`utility_box_02`, `wall_clock`, `wooden_bucket_01`, `wooden_crate_01`, `wooden_stool_01`, `worn_metal_rack`
+`utility_box_02`, `wooden_bucket_01`, `wooden_crate_01`, `wooden_stool_01`, `worn_metal_rack`
 
 ## MakeHuman system assets (makehumancommunity.org, CC0)
 

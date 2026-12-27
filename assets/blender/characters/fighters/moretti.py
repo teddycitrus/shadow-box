@@ -8,6 +8,18 @@ HAIR = ['#1a1412', '#241c19', '#3b3430', '#1a1412', '#5c5550']
 REC, TEM = 0.012, 0.020
 
 
+def handles(v, c):
+    """Love handles and a thick lower back: the waist is his widest point."""
+    v = v.copy()
+    n = 13380
+    x, y, z = c[:n, 0], c[:n, 1], c[:n, 2]
+    arm = smoothstep(np.abs(x), 0.155, 0.19) * smoothstep(z, 0.18, 0.25)
+    k = np.exp(-((z - 0.19) / 0.13) ** 2) * (1 - arm) * smoothstep(z, -0.02, 0.06)
+    v[:n, 0] += np.sign(x) * 0.038 * k * smoothstep(np.abs(x), 0.03, 0.12)
+    v[:n, 1] += 0.014 * k * smoothstep(y, 0.0, 0.05)
+    return v
+
+
 def tash_flow(c):
     x = c[:, 0]
     d = np.stack([np.sign(x) * (0.05 + 1.2 * np.abs(x)), 0.10 * np.abs(x) * 0 - 0.01, -0.040 + 0.9 * np.maximum(np.abs(x) - 0.016, 0)], 1)
@@ -24,7 +36,7 @@ FIGHTER = {
         'neck-scale-horiz-incr': 0.8, 'neck-scale-depth-incr': 0.6, 'neck-scale-vert-decr': 0.5, 'stomach-pregnant-incr': 0.8, 'stomach-tone-decr': 0.8, 'torso-scale-depth-incr': 0.7, 'torso-scale-horiz-incr': 0.6,
         '*-upperarm-fat-incr': 0.35, '*-upperarm-muscle-incr': 0.4, '*-lowerarm-muscle-incr': 0.7, '*-lowerarm-fat-incr': 0.3, 'hip-scale-horiz-incr': 0.1, '*-upperleg-scale-horiz-decr': 0.25, '*-lowerleg-muscle-incr': 0.3,
     },
-    'sculpt': lk.chain(lk.cauliflower((1,), 0.7, 9), lk.belly(0.092, 0.18, 0.15, 0.014), lk.broaden(0.010, 0.10, 0.004)),
+    'sculpt': lk.chain(lk.cauliflower((1,), 0.7, 9), lk.belly(0.108, 0.18, 0.15, 0.016), handles, lk.broaden(0.010, 0.10, 0.004)),
     'skin': {
         'seed': 41, 'base': {'middleage_caucasian_male': 0.55, 'old_caucasian_male': 0.45}, 'tone': '#cb9876', 'contrast': 1.05, 'muscle': 0.35, 'ripped': 0.2, 'tank_tan': 0.75, 'tan_color': '#b9744c',
         'redness': 0.55, 'flush': '#c2492f', 'lips': '#9c5a4e', 'nipple': '#84503f', 'socket': '#a0695c', 'eye_shadow': 0.75, 'veins': 0.3, 'sweat': 1.0,
@@ -57,7 +69,7 @@ FIGHTER = {
     'gloves': {'scale': 1.045, 'cuff': 0.128, 'fat': 1.02, 'accent': '#5b1a22', 'trim': '#e9dcc0', 'panels': ('palm',), 'closure': 'laces', 'patch': 'SM', 'patch_color': '#e9dcc0', 'binding': '#e9dcc0', 'gloss': 0.44, 'scuff': 0.20, 'worn': 1.4, 'lace': '#e7dcc4',
                'cuff_scale': 1.10, 'thread': '#e9dcc0'},
     'trunks': {
-        'waist': 0.632, 'hem': 0.390, 'full': 1.06, 'seed': 33, 'color': '#6b1426', 'thread': '#e9dcc0', 'slit': 0.05, 'piping': '#e9dcc0', 'ease': 0.018, 'leg_ease': 0.034, 'lean': 0.10,
+        'waist': 0.632, 'skin_under': 0.004, 'hem': 0.390, 'full': 1.06, 'seed': 33, 'color': '#6b1426', 'thread': '#e9dcc0', 'slit': 0.05, 'piping': '#e9dcc0', 'ease': 0.018, 'leg_ease': 0.034, 'lean': 0.10,
         'side_bands': [(0.0, 0.012, '#e9dcc0')], 'hem_bands': [(0.0, 0.010, '#e9dcc0')],
         'band_color': '#e9dcc0', 'band_lines': [(0.12, 0.16, '#6b1426'), (0.84, 0.88, '#6b1426')], 'name': 'MORETTI', 'name_color': '#6b1426', 'name_h': 0.37, 'band': 0.078, 'ribs': 15, 'band_share': 0.19, 'rows': 22,
     },
