@@ -2,7 +2,7 @@
 import numpy as np
 import quat as Q
 from rig import B, BONES
-from motion import FPS, knuckles
+from motion import FPS, knuckles, stance_head
 from export import split
 from floor import lows
 
@@ -62,6 +62,11 @@ def one(rig, q):
     hd = P[:, B['head']] + Q.rot(D('head'), np.broadcast_to(np.array([0, 0.075, 0.03]), (len(P), 3)))
     near = min(np.linalg.norm(P[:, B['hand_' + s]] * 0.33 + knuckles(rig, P, R, s) * 0.67 - hd, axis=1).min() for s in 'lr')
     m['glove_head_cm'] = float((near - 0.155) * 100)
+    if q.name.startswith(('idle', 'tired', 'hurt', 'guard')):
+        m.update(view(rig, q))
+    if q.impact is not None:
+        m.update(head_travel(rig, q))
+        m['cover_windup'] = view(rig, q, 3, int(q.load * FPS) + 1)['cover_max']
     low = lows(rig, P[::3], R[::3])
     m['floor_cm'] = float(low.min() * 100)
     return m
@@ -86,3 +91,71 @@ def variants(clips):
         ds.sort()
         out[g] = dict(n=len(cs), closest_mean=round(ds[0][0], 1), closest_peak=round(ds[0][1], 1), pair=f'{ds[0][2]}/{ds[0][3]}')
     return out
+
+
+# ---- what the player sees: camera at (0, 1.6, 1.24) from the fighter's feet, in his own space
+EYE = np.array([0.0, 1.6, 1.24])
+CHIN, LIP, BROW, FACE = -0.088, -0.032, 0.06, 0.068       # heights above the head joint and half the width of the face
+
+
+def glove_points(rig, s, step=5):
+    p = next(p for p in rig.parts if p['name'] == 'Glove_' + s)
+    return Q.rot(Q.inv(rig.R0[B['hand_' + s]]), p['v'][::step] - rig.P0[B['hand_' + s]])
+
+
+def hull(p):
+    p = p[np.lexsort((p[:, 1], p[:, 0]))]
+    turn = lambda o, a, b: (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    out = []
+    for q in (p, p[::-1]):
+        h = []
+        for x in q:
+            while len(h) > 1 and turn(h[-2], h[-1], x) <= 0:
+                h.pop()
+            h.append(x)
+        out += h[:-1]
+    return np.array(out)
+
+
+def inside(h, q):
+    a, b = h, np.roll(h, -1, 0)
+    return np.all((b[:, 0] - a[:, 0]) * (q[1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (q[0] - a[:, 0]) >= 0)
+
+
+def seen(rig, P, R):
+    """One frame from the player's eye, in metres at the depth of the face: how far each glove's top is under the chin,
+    the free width between the gloves, and the share of the face from upper lip to brow that is covered."""
+    D = Q.mul(R[B['head']], Q.inv(rig.R0[B['head']]))
+    face = lambda x, y, z=0.115: P[B['head']] + Q.rot(D, np.array([x, y, z]))
+    depth = np.linalg.norm(face(0, 0.01) - EYE)
+    fwd = Q.norm(np.array([0, 1.45, 0.0]) - EYE)
+    right = Q.norm(np.cross(fwd, [0, 1.0, 0]))
+    up = np.cross(right, fwd)
+    proj = lambda p: np.stack([(p - EYE) @ right, (p - EYE) @ up], -1) / ((p - EYE) @ fwd)[..., None] * depth
+    g = {}
+    for s in 'lr':
+        pts = P[B['hand_' + s]] + Q.rot(np.broadcast_to(R[B['hand_' + s]], (len(rig._gp[s]), 4)), rig._gp[s])
+        g[s] = proj(pts)
+    chin = proj(face(0, CHIN))[1]
+    # The camera looks at him: his left is on its right.
+    # A glove far under the chin (12 cm) does not narrow the view of the face.
+    top = {s: chin - g[s][:, 1].max() for s in 'lr'}
+    gap = 1.0 if max(top.values()) > 0.12 else g['l'][:, 0].min() - g['r'][:, 0].max()
+    hs = [hull(g[s]) for s in 'lr']
+    grid = [proj(face(x, y)) for x in np.linspace(-FACE * 0.8, FACE * 0.8, 7) for y in np.linspace(LIP, BROW, 7)]
+    cover = np.mean([any(inside(h, q) for h in hs) for q in grid])
+    return dict(under_l=chin - g['l'][:, 1].max(), under_r=chin - g['r'][:, 1].max(), gap=gap, cover=cover)
+
+
+def view(rig, q, every=6, until=None):
+    if not hasattr(rig, '_gp'):
+        rig._gp = {s: glove_points(rig, s) for s in 'lr'}
+    v = [seen(rig, q.P[i], q.R[i]) for i in range(0, until or len(q.P), every)]
+    return dict(under_chin=float(min(min(x['under_l'], x['under_r']) for x in v) * 100), glove_gap=float(min(x['gap'] for x in v) * 100),
+                cover=float(min(x['cover'] for x in v)), cover_max=float(max(x['cover'] for x in v)))
+
+
+def head_travel(rig, q):
+    """Furthest the head goes down and sideways from the common stance, in cm."""
+    d = q.P[:, B['head']] - stance_head(rig)
+    return dict(head_down=float(-d[:, 1].min() * 100), head_side=float(np.abs(d[:, 0]).max() * 100))

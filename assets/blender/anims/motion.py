@@ -20,10 +20,12 @@ def pose(base=None, **kw):
 
 
 # feet: ball of the foot x, height, z, yaw, heel lift, roll
+# The common stance leaves the face open: the rules judge a punch by the guard that is visible, so gloves in front of
+# the face always mean a guard.
 NEUTRAL = pose(
     pel=(0.045, 0.9, -0.03), pelR=(-40, 7, 0), chest=(-33, 14, -3), head=(-3, 12, 0),
     clav_l=(8, 5), clav_r=(2, 5),
-    hand_l=('h', (0.125, -0.12, 0.25), -14, 14, 0), hand_r=('h', (-0.105, -0.125, 0.125), 2, -8, 0),
+    hand_l=('h', (0.164, -0.236, 0.225), -4, 14, 0), hand_r=('h', (-0.156, -0.244, 0.115), 8, -8, 0),
     foot_l=(0.165, 0, 0.255, -20, 0, 0), foot_r=(-0.13, 0, -0.185, -50, 8, 0), knee_l=6, knee_r=4,
 )
 
@@ -132,6 +134,8 @@ class Seq:
         self.fitted = 0
         self.lunge = {}
         self.reach = meta.pop('reach', None)
+        self.head_room = meta.pop('head_room', None)     # furthest the head may go down and sideways, metres
+        self.fix = None
         self.pace = meta.pop('pace', 7.0)
         self.step = meta.pop('step', 0.75)   # how much of a weight shift the lead foot follows
         self.stepfoot = meta.pop('stepfoot', 'l')
@@ -270,6 +274,12 @@ class Seq:
             for s in 'lr':
                 clav[s] = clav[s] + np.stack([0.4 * lag, 1.5 * br], 1) * depth
         c['pel'], c['pelR'], c['chestR'], c['headR'] = pel, Q.cont(Q.ypr(*pr.T)), Q.cont(Q.ypr(*cr.T)), Q.cont(Q.ypr(*hr.T))
+        if self.fix is not None:
+            # Keeps the head where the rules say it is: the trunk tips back over the feet and the hips come up.
+            x, y = self.fix.T
+            c['pel'] = c['pel'] + np.stack([-0.35 * x, y, 0 * x], 1)
+            for key, k in (('pelR', 0.45), ('chestR', 1.0), ('headR', 0.7)):
+                c[key] = Q.cont(Q.mul(Q.axis('z', np.degrees(x) * 1.15 * k), c[key]))
         for s in 'lr':
             c['clav_' + s] = clav[s] + self._off('clav_' + s, 2)
         # ---- feet
@@ -451,10 +461,15 @@ class Seq:
     def build(self, rig):
         targets = {(s, k[0]): np.asarray(k[2], float) for s in 'lr' for k in self.hands[s] if str(k[1]).startswith('f')}
         self.fists = {key: np.array([0, 0, -0.15]) for key in targets}
-        for it in range(16 if targets else 1):
+        for it in range(18 if targets else 1):
             c = self.controls(rig)
             P, R = rig.solve(c)
             err = 0
+            if self.head_room and it < 14:
+                d = P[:, B['head']] - stance_head(rig)
+                down, side = self.head_room
+                over = np.stack([d[:, 0] - np.clip(d[:, 0], -side, side), np.maximum(-d[:, 1] - down, 0)], 1)
+                self.fix = (0 if self.fix is None else self.fix) + np.maximum(np.abs(smooth(over, 2.5)), np.abs(over) * 0.7) * np.sign(over) * 0.8
             for (s, tk), goal in targets.items():
                 i = min(self.n - 1, int(round(tk * FPS)))
                 kn = knuckles(rig, P, R, s)[i]
@@ -469,7 +484,7 @@ class Seq:
                     v = self.lunge.get(tk, np.zeros(3)) + Q.norm(np.array([side, 0, 0.45])) * (over - want) * full * 0.8
                     self.lunge[tk] = v * min(1, 0.30 / max(np.linalg.norm(v), 1e-6))
                 self.fists[(s, tk)] = self.fists[(s, tk)] + e * 0.9
-            if err < 0.002 and it > 9:
+            if err < 0.002 and it > 14:
                 break
         self.fitted = err
         P, R, c = self.clear_face(rig, c, P, R)
@@ -598,6 +613,14 @@ class Free(Seq):
                 c[k + s] = c[k + s] + self._off(k + s, 1)[:, 0]
             c['foot_' + s] = c['foot_' + s] + self._off('foot_' + s, 3)
         return c
+
+
+def stance_head(rig):
+    """Where the head joint is in the common stance."""
+    if not hasattr(rig, 'stance_head'):
+        rig.stance_head = np.zeros(3)
+        rig.stance_head = Seq('stance', 0.05).build(rig).P[0, B['head']]
+    return rig.stance_head
 
 
 def knuckles(rig, P, R, s):
