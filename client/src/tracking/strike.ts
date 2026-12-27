@@ -180,16 +180,18 @@ export class StrikeDetector {
       h.spent = false;
       return;
     }
+    // Over a long gap between frames the average hides the peak of the stroke.
+    const peak = v * (1 + Math.min(0.25, Math.max(0, (s.t - prev.t - 34) / 400)));
     const from = h.from ?? prev;
     const ox = prev.x - from.x, oy = prev.y - from.y;
     const o = Math.hypot(ox, oy);
     if (o > 0.08 && (ox * vx + oy * vy) / (o * v) < c.turnCos) {
       h.from = prev;
-      h.top = v;
+      h.top = peak;
       h.spent = false;
     } else {
       h.from = from;
-      h.top = Math.max(h.top, v);
+      h.top = Math.max(h.top, peak);
     }
   }
 
