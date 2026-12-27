@@ -78,6 +78,13 @@ function patchSkin(m: THREE.MeshStandardMaterial, bruise: THREE.IUniform<THREE.V
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vSide;\nuniform vec2 bruise;')
       .replace('#include <lights_physical_pars_fragment>', SKIN_LIGHTS)
+      // Lights without shadows would shine through the skull into the mouth, the nostrils and the ears.
+      .replace('#include <aomap_fragment>', /* glsl */ `#include <aomap_fragment>
+	#ifdef USE_AOMAP
+		float cavity = smoothstep( 0.37, 0.56, texture2D( aoMap, vAoMapUv ).r );
+		reflectedLight.directDiffuse *= cavity;
+		reflectedLight.directSpecular *= cavity;
+	#endif`)
       .replace('#include <map_fragment>', /* glsl */ `
 	vec4 skinTexel = texture2D( map, vMapUv );
 	float bruised = ( 1.0 - skinTexel.a ) * 1.35 * ( vSide > 0.0 ? bruise.x : bruise.y );

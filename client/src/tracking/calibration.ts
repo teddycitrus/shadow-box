@@ -2,7 +2,7 @@ import { ARM, pdist, type BodyFrame } from './keypoints.ts';
 import { handsOf, headOf, measureStance, type Stance2D } from './reader.ts';
 
 /** Framing limits: confidence, and shoulder width and head height in frame heights. */
-export const FRAMING = { minSeen: 0.3, minShoulders: 0.13, maxShoulders: 0.5, minHeadY: 0.05 };
+export const FRAMING = { minSeen: 0.3, minShoulders: 0.09, maxShoulders: 0.5, minHeadY: 0.05 };
 /** How long the guard is held, how still, and how close to the face the hands must be (sw). */
 export const HOLD = { ms: 1_200, still: 0.3, reach: 1.25 };
 

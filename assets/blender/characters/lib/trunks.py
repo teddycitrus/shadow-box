@@ -287,7 +287,7 @@ def build(h, d, box, size, frames=50):
         cc = np.arange(0, cols + 1, sc_)
         if name == 'up':
             # No cloth behind the waistband: the two bend differently and it would show through.
-            first = (d.get('band', 0.045) - d.get('band_over', 0.012) - 0.012) / ((d['waist'] - d['crotch']) / (rows - 1))
+            first = (d.get('band', 0.045) - d.get('band_over', 0.012) - 0.002) / ((d['waist'] - d['crotch']) / (rows - 1))
             rr = np.concatenate([[int(max(first, 0))], rr[rr > max(first, 0) + 0.5]])
         P3 = pos[idx]
         # Each light vertex averages its neighbourhood, so folds thin out instead of aliasing.

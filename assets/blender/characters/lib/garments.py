@@ -37,7 +37,7 @@ def top(d):
         neck, arm = neck_arm_fields(c, d)
         body = np.where((c[:, 2] > d['bottom']) & (c[:, 2] < 0.60), 1, -1)
         f = np.minimum(np.minimum(neck, arm), c[:, 2] - d['bottom'])
-        f = np.where(_arms(h) > 0.62, -np.abs(f) - 1e-4, f)
+        f = np.where(_arms(h) > 0.88, -np.abs(f) - 1e-4, f)
         used = h.used
         src = full.subset(used[full.src] & S.outer)
         ids = np.unique(full.t[used[full.src] & S.outer])
@@ -51,7 +51,7 @@ def top(d):
             return np.minimum(np.minimum(n_, a_), cc[:, 2] - d['bottom'])
         fake = sharpen_edge(fake, field, d.get('fine', 1))
         g = field(fake.attrs['c'])
-        fake.attrs['f'] = np.where(fake.attrs['aw'] > 0.62, -np.abs(g) - 1e-4, g)
+        fake.attrs['f'] = np.where(fake.attrs['aw'] > 0.88, -np.abs(g) - 1e-4, g)
         p = shell_from(fake, d, KIT['top'])
         hide = (f > d.get('inset', 0.012)) & (body > 0)
 

@@ -59,6 +59,13 @@ def expressions(h, race):
         out[name] = d
     nv = vertex_normals(h.v[:N_BODY], h.tris)
     c = h.basis
+    # An open jaw pushes the lining of the mouth out through lean cheeks: hold its deeper part in.
+    cu = h.quv.mean(1)
+    lining = np.unique(h.q[(cu[:, 1] < 0.14) & (cu[:, 0] > 0.757)])
+    hold = 0.30 * smoothstep(c[lining, 1], -0.142, -0.118)
+    for name, d in out.items():
+        x = h.v[lining, 0] + d[lining, 0]
+        d[lining, 0] -= x * hold * min(1.0, np.abs(d[lining, 2]).max() / 0.012)
     for side, s in (('swellL', 1), ('swellR', -1)):
         # A shut, puffed eye and a lump on the cheekbone.
         d = cache[f'eye-{"left" if s > 0 else "right"}-closure'] * 0.62

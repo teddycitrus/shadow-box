@@ -69,7 +69,7 @@ FIGHTER = {
     'gloves': {'scale': 1.045, 'cuff': 0.128, 'fat': 1.02, 'accent': '#5b1a22', 'trim': '#e9dcc0', 'panels': ('palm',), 'closure': 'laces', 'patch': 'SM', 'patch_color': '#e9dcc0', 'binding': '#e9dcc0', 'gloss': 0.44, 'scuff': 0.20, 'worn': 1.4, 'lace': '#e7dcc4',
                'cuff_scale': 1.10, 'thread': '#e9dcc0'},
     'trunks': {
-        'waist': 0.632, 'skin_under': 0.004, 'hem': 0.390, 'full': 1.06, 'seed': 33, 'color': '#6b1426', 'thread': '#e9dcc0', 'slit': 0.05, 'piping': '#e9dcc0', 'ease': 0.018, 'leg_ease': 0.034, 'lean': 0.10,
+        'waist': 0.632, 'skin_under': 0.0, 'hem': 0.390, 'full': 1.06, 'seed': 33, 'color': '#6b1426', 'thread': '#e9dcc0', 'slit': 0.05, 'piping': '#e9dcc0', 'ease': 0.018, 'leg_ease': 0.034, 'lean': 0.10,
         'side_bands': [(0.0, 0.012, '#e9dcc0')], 'hem_bands': [(0.0, 0.010, '#e9dcc0')],
         'band_color': '#e9dcc0', 'band_lines': [(0.12, 0.16, '#6b1426'), (0.84, 0.88, '#6b1426')], 'name': 'MORETTI', 'name_color': '#6b1426', 'name_h': 0.37, 'band': 0.078, 'ribs': 15, 'band_share': 0.19, 'rows': 22,
     },

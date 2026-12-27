@@ -51,7 +51,7 @@ FIGHTER = {
     },
     'gloves': {'scale': 0.925, 'accent': '#f2f3f5', 'trim': '#1f5fd0', 'panels': ('palm', 'side'), 'closure': 'strap', 'strap': '#f2f3f5', 'patch': 'KT', 'patch_color': '#1f5fd0', 'binding': '#f2f3f5', 'thread': '#1f5fd0', 'gloss': 0.30, 'scuff': 0.06},
     'trunks': {
-        'waist': 0.588, 'hem': 0.385, 'full': 1.12, 'seed': 23, 'color': '#f0f1f3', 'thread': '#1f5fd0', 'slit': 0.085, 'piping': '#1f5fd0', 'ease': 0.030, 'leg_ease': 0.029, 'flare': 0.004,
+        'waist': 0.588, 'hem': 0.385, 'full': 1.12, 'seed': 23, 'color': '#f0f1f3', 'thread': '#1f5fd0', 'slit': 0.085, 'slit_color': '#17387c', 'piping': '#1f5fd0', 'ease': 0.030, 'leg_ease': 0.029, 'flare': 0.004,
         'side_bands': [(0.0, 0.026, '#1f5fd0'), (0.031, 0.036, '#1f5fd0')], 'extra': lk.scales(None, '#1f5fd0', 0.080, 0.032),
         'band_color': '#1f5fd0', 'band_lines': [(0.0, 0.09, '#f2f3f5'), (0.91, 1.0, '#f2f3f5')], 'name': 'TANAKA', 'name_color': '#f6f7f9', 'name_h': 0.60, 'band': 0.045,
     },

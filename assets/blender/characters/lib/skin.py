@@ -474,7 +474,7 @@ def paint_skin(h, S, full, ao, cfg, size=2048):
         up = (slope * np.array([0.0, 1.0])).sum(1)
         col *= (1 + np.clip(up, -0.6, 0.6) * 0.0)[:, None]
 
-    occ = np.where(inside, 0.25, occ)
+    occ = np.where(inside, 0.0, occ)
     orm = np.stack([0.35 + 0.65 * occ, rough, np.zeros(T.n, F)], 1)
     base_img = T.image(np.clip(col, 0.002, 1), pad=12, fill=tone)
     nrm_img = T.image(normal, pad=12, fill=(0.5, 0.5, 1.0))

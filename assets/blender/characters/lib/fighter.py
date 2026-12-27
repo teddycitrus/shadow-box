@@ -58,7 +58,7 @@ def build(cfg, out, draft=False):
         cfg = {**cfg, 'cut': {**cfg.get('cut', {}), 'boot': (a + (b - a) * (sock['t0'] + 0.045)) / hz}}
     g = cfg['gloves']
     cut['glove'] = g.get('cuff', 0.112) * g.get('scale', 1.0) - 0.030
-    cut.update(waist=tk['waist'] - tk.get('skin_under', 0.024), hem=tk['hem'] + 0.05, boot=bt['top'] - 0.045 if 'boot' not in cfg.get('cut', {}) else cfg['cut']['boot'] * hz)
+    cut.update(waist=tk['waist'] - tk.get('skin_under', 0.010) - 0.02, hem=tk['hem'] + 0.05, boot=bt['top'] - 0.045 if 'boot' not in cfg.get('cut', {}) else cfg['cut']['boot'] * hz)
     full, head, trunk = body.build_skin(h, cut, race)
     S = skin.Surface(h)
     extra_hide = []
@@ -85,6 +85,10 @@ def build(cfg, out, draft=False):
     if extra_hide:
         hidden = np.any(extra_hide, 0)
         trunk = body.drop_hidden(h, full, trunk, hidden)
+
+    # The skin ends on a clean line under the waistband.
+    top = tk['waist'] - tk.get('skin_under', 0.010)
+    trunk = kit.clip_part(trunk, np.where(trunk.v[:, 2] > (top + cut['hem']) / 2, trunk.v[:, 2] - top, 1.0))
 
     # Gloves share one texture; the right one is the left one mirrored.
     gd = dict(cfg['gloves'])
