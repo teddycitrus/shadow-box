@@ -55,6 +55,9 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
   const hud = new Hud(names());
   const words = new Words();
   const cue = new Cue(LEVELS[opts.level ?? 'normal'].lock, opts.level !== 'hard');
+  hud.rehearse();
+  // Building the sound takes a tenth of a second: now, not when the bell rings.
+  if (!sound.muted) void sound.unlock();
   app.append(hud.root, words.root, cue.root);
 
   let foe: Fighter3D | null = null;
@@ -322,7 +325,7 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
   if (import.meta.env.DEV) (globalThis as { __view?: () => object }).__view = () => {
     const j = arms.joints, a = (v: THREE.Vector3) => v.toArray().map((x) => Math.round(x * 1e4) / 1e4);
     return {
-      cam: a(stage.camera.position), step: stage.step.now, head: foe ? a(centre('head')) : null, home: a(home),
+      cam: a(stage.camera.position), step: stage.step.now, programs: stage.renderer.info.programs?.map((x) => `${x.name} ${x.cacheKey.length}`) ?? [], head: foe ? a(centre('head')) : null, home: a(home),
       arms: Object.fromEntries((['left', 'right'] as const).map((h) => [h, { s: a(j[h].shoulder), e: a(j[h].elbow), w: a(j[h].wrist), g: a(arms.knuckles(h, new THREE.Vector3())) }])),
     };
   };

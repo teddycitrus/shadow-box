@@ -74,3 +74,6 @@
 .lobby.warm > :not(.calib) { display: none; }
 .lobby.warm .calib { margin: 0; }
 .lobby.warm .calib-msg { font-size: 28px; }
+
+/* Lettering drawn once while loading (Hud.rehearse). It has to be painted, so it cannot be hidden. */
+.rehearsal { position: fixed; inset: 0; opacity: 0.004; pointer-events: none; z-index: 0; }

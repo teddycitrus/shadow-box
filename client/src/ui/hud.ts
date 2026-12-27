@@ -145,6 +145,22 @@ export class Hud {
     if (ms > 0) this.bannerTimer = window.setTimeout(() => this.banner.classList.remove('on'), ms);
   }
 
+  /**
+   * Draws all the big lettering once, too faint to see. The first time a browser paints such letters
+   * takes it 50 to 80 ms each, which would otherwise be the first second of the fight.
+   */
+  rehearse(): void {
+    const line = (kind: string, text: string) => h('div', { class: `banner on ${kind}` }, h('span', { class: 'bt', 'data-text': text }, text));
+    const word = (kind: string) => h('div', { class: 'word' }, h('b', { class: kind }, kind));
+    const all = h('div', { class: 'rehearsal', 'aria-hidden': 'true' },
+      line('round', 'Round 1'), line('fight', 'Fight!'), line('down', 'Down!'), line('time', 'Time'),
+      h('div', { class: 'banner on result ko red' }, h('span', { class: 'stamp', 'data-text': 'K.O.' }, 'K.O.'), h('span', { class: 'bt', 'data-text': 'KO' }, 'KO')),
+      h('div', { class: 'count on red' }, '1'), ...['block', 'miss', 'good', 'counter', 'broke'].map(word),
+    );
+    this.root.append(all);
+    setTimeout(() => all.remove(), 2_500);
+  }
+
   setSub(text: string): void {
     setText(this.sub, text);
     this.sub.classList.toggle('on', !!text);

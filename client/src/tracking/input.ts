@@ -164,6 +164,9 @@ export class CameraInput implements InputSource {
   private begin(stance: Stance2D): void {
     this.reader = new BodyReader(stance);
     this.namer = new Namer();
+    // Measured from here on: before, the player was still walking into place.
+    this.solver = new ArmSolver();
+    this.watch = new ArmWatch();
     this.log?.mark(this.frame?.t ?? 0, 'calibrated', stance);
   }
 }

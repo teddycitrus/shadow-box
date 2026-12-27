@@ -91,6 +91,10 @@ Read this before designing a feature or changing a threshold. Add an entry whene
 
 - **A linked `node_modules` in a temporary worktree.** `git worktree remove --force` followed the link and emptied the real folder. Rule: install in the copy, or remove the link itself first.
 
+- **Animating a blur on the big lettering.** "Round 1" and "Fight!" flew in with a 14 px blur at 2.6 times their size: 50 to 80 ms a frame, half a dozen times, right when the first punch is thrown. Rule: animate position and opacity only.
+- **First use during the fight.** Compiled shaders still cost 40 ms on their first draw, and building the sound took 117 ms at the bell. Rule: draw every effect and every kind of lettering once while loading, and look for frames over 40 ms in a whole recorded round, not at the average.
+- **Measuring the player before they stand still.** The arm solver kept the body size from while they walked up to the camera; the warm-up then took up to 8 seconds longer. Rule: start measuring when the guard is held.
+
 ## Fighter models
 
 - **WebP and masks in the alpha channel.** The first glove maps kept the tint mask in alpha down to 0. WebP throws away the colour of fully clear texels, so black palms came back as blocks. Rule: keep a mask in alpha at 0.2 or above and rescale it in the shader.

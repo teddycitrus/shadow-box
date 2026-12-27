@@ -438,6 +438,23 @@ export class Post {
     this.renderer.render(this.quadScene, this.cam);
   }
 
+  /** Frames until every pass is drawn once. */
+  private cold = 3;
+
+  /**
+   * Compiling a program is not enough: the driver finishes the job on the first draw, 40 ms in the
+   * middle of the first hard hit. So every pass is drawn once while the fight is still loading; the
+   * normal picture of the same frame covers it.
+   */
+  private rehearse(): void {
+    this.draw(this.brightMat, this.bright);
+    this.draw(this.smearMat, this.smear[1]);
+    this.renderer.setRenderTarget(this.lens);
+    this.renderer.render(this.drops.scene, this.cam);
+    this.lensWet = true;
+    for (const m of [...this.main, this.lite, this.copy]) this.draw(m, null);
+  }
+
   render(scene: THREE.Scene, camera: THREE.Camera, dt: number, t: number): void {
     const r = this.renderer, l = this.look, k = this.intensity, m = this.masks, u = this.u;
     const lively = this.calm ? 0 : k;
@@ -462,6 +479,7 @@ export class Post {
       r.autoClear = auto;
       return;
     }
+    if (this.cold > 0 && --this.cold === 0) this.rehearse();
     if (this.bloom > 0) this.draw(this.brightMat, this.bright);
     u.uBloomK.value = this.bloom;
 

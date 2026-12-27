@@ -109,7 +109,8 @@ export class Sparks {
     this.mesh = new THREE.Mesh(this.geo, this.mat);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 20;
-    this.mesh.visible = false;
+    // Drawn once with nothing in it, so the first hit does not wait for the driver.
+    this.lastEnd = 0.5;
     this.object.add(this.mesh);
   }
 

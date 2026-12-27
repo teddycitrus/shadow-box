@@ -469,13 +469,12 @@ body:not(.fighting) .zones, body:not(.fighting) .topbar { opacity: 0.55; }
   position: absolute; left: 0; right: 0; top: 33%; isolation: isolate; display: flex; flex-direction: column; align-items: center;
   padding: 0.1em 24px 0.12em; text-align: center;
   font: 400 clamp(72px, 11vw, 168px)/1 var(--display); text-transform: uppercase; letter-spacing: 0.04em;
-  opacity: 0; transition: opacity 220ms;
+  opacity: 0; transition: opacity 220ms; will-change: transform, opacity;
 }
 .banner .bt, .banner .stamp { position: relative; display: block; max-width: 100%; color: transparent; transform: skewX(-10deg); }
 .banner .bt::before, .banner .bt::after, .banner .stamp::before, .banner .stamp::after { content: attr(data-text); position: absolute; left: 0; right: 0; top: 0; }
 .banner .bt::before, .banner .stamp::before {
-  color: var(--outline); -webkit-text-stroke: 0.14em var(--outline);
-  filter: drop-shadow(0.04em 0.05em 0 #000);
+  color: var(--outline); -webkit-text-stroke: 0.14em var(--outline); text-shadow: 0.04em 0.05em 0 #000;
 }
 .banner .bt::after, .banner .stamp::after { background: var(--fire); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .banner::before {
@@ -494,12 +493,13 @@ body:not(.fighting) .zones, body:not(.fighting) .topbar { opacity: 0.55; }
 .banner.on { opacity: 1; animation: slam 520ms var(--ease) both; }
 .banner.on::before { animation: band 380ms var(--ease) both; }
 .banner.on::after { animation: streak 700ms 60ms ease-out both; }
+/* Only moves and fades: blurring letters this size cost 50 to 80 ms a frame, right at the bell. */
 @keyframes slam {
-  0% { transform: scale(2.6); filter: blur(14px); opacity: 0; }
-  40% { transform: scale(0.94); filter: blur(0); opacity: 1; }
+  0% { transform: scale(2.1); opacity: 0; }
+  40% { transform: scale(0.94); opacity: 1; }
   62% { transform: scale(1.04); }
   80% { transform: translate(-3px, 2px); }
-  100% { transform: none; filter: none; }
+  100% { transform: none; }
 }
 @keyframes band { from { transform: scaleX(0) skewY(-4deg); } to { transform: none; } }
 @keyframes streak { 0% { opacity: 1; transform: scaleX(0.2); } 60% { opacity: 1; } 100% { opacity: 0; transform: scaleX(1.4); } }
@@ -533,8 +533,8 @@ body:not(.fighting) .zones, body:not(.fighting) .topbar { opacity: 0.55; }
 .count.blue { color: #fff; text-shadow: 0.06em 0.07em 0 var(--blue); }
 .count.slam { animation: countSlam 480ms var(--ease) both; }
 @keyframes countSlam {
-  0% { transform: scale(2.6); filter: blur(12px); opacity: 0; }
-  40% { transform: scale(0.9); filter: blur(0); opacity: 1; }
+  0% { transform: scale(2.1); opacity: 0; }
+  40% { transform: scale(0.9); opacity: 1; }
   65% { transform: scale(1.05); }
   100% { transform: none; }
 }

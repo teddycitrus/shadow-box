@@ -76,7 +76,7 @@ export type Level = 'easy' | 'normal' | 'hard';
  * the player's head, `under` how often a punch meant for the head goes under a high guard instead.
  */
 export const LEVELS: Record<Level, { windup: number; pace: number; lock: number; power: number; frailty: number; counters: number; under: number }> = {
-  easy: { windup: 1.35, pace: 1.35, lock: 560, power: 1.1, frailty: 0.8, counters: 0.4, under: 0.35 },
+  easy: { windup: 1.35, pace: 1.35, lock: 560, power: 0.8, frailty: 0.85, counters: 0.4, under: 0.25 },
   normal: { windup: 1, pace: 0.85, lock: 460, power: 1.9, frailty: 0.56, counters: 1, under: 0.6 },
   hard: { windup: 0.8, pace: 0.62, lock: 380, power: 2.3, frailty: 0.46, counters: 1.3, under: 0.7 },
 };
