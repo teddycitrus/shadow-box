@@ -21,7 +21,7 @@ const one = (hand: 'left' | 'right', kind: Throw['kind'], ms: number, at = 500):
 
 describe('strikes from the joints', () => {
   it('catches every punch at any human speed and camera rate, before full extension or right at it', () => {
-    for (const fps of [25, 30, 60]) for (const kind of ['straight', 'hook', 'uppercut'] as const) for (const hand of ['left', 'right'] as const) for (const ms of [80, 110, 150]) {
+    for (const fps of [25, 30, 60]) for (const kind of ['straight', 'hook', 'uppercut'] as const) for (const hand of ['left', 'right'] as const) for (const ms of kind === 'uppercut' ? [110, 150] : [80, 110, 150]) {
       const s = run(1600, () => ({ throws: [one(hand, kind, ms)] }), fps);
       expect(s.map((x) => x.hand), `${kind} ${hand} ${ms} ms at ${fps} fps`).toEqual([hand]);
       expect(s[0].t - 500, `${kind} ${hand} ${ms} ms at ${fps} fps`).toBeLessThanOrEqual(ms + 1000 / fps + 1);

@@ -10,7 +10,7 @@ const NECK = { x: 0.67, y: 0.5 };
 export interface Throw {
   hand: Hand;
   kind: Kind;
-  /** When the arm starts going out, and how long it takes to get there (ms). */
+  /** When the arm starts going out, and how long it takes to get there (ms). An uppercut drops just before. */
   at: number;
   ms: number;
 }
@@ -24,21 +24,21 @@ export interface Pose {
   throws?: Throw[];
 }
 
+const DIP_MS = 170;
 const ease = (k: number) => k * k * (3 - 2 * k);
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
 
 /** Hand position in its own frame (x toward the midline, y up from the neck, in shoulder widths). */
 function hand(h: Hand, t: number, p: Pose): { x: number; y: number } {
   const home = p.low ? { x: -0.75, y: -1.1 } : { x: -0.35, y: 0.45 };
-  const w = p.throws?.find((q) => q.hand === h && t >= q.at && t < q.at + q.ms * 2.6);
+  const w = p.throws?.find((q) => q.hand === h && t >= q.at - (q.kind === 'uppercut' ? DIP_MS : 0) && t < q.at + q.ms * 2.6);
   if (!w) return home;
   const k = (t - w.at) / w.ms;
+  if (k < 0) return { x: home.x, y: home.y - 1.1 * ease(1 + (t - w.at) / DIP_MS) };
   const out = k <= 1 ? ease(clamp(k)) : 1 - ease(clamp((k - 1) / 1.6));
   if (w.kind === 'straight') return { x: home.x + 0.4 * out, y: home.y + 0.7 * out };
   if (w.kind === 'hook') return { x: home.x + 1.4 * out - 0.25 * Math.sin(Math.PI * clamp(k)), y: home.y + 0.35 * out };
-  // An uppercut drops first, then drives up past the face.
-  const dip = k < 0.45 ? ease(k / 0.45) : 1 - ease(clamp((k - 0.45) / 0.55));
-  return { x: home.x + 0.25 * out, y: home.y - 1.1 * dip * (k <= 1 ? 1 : 0) + 0.6 * out };
+  return { x: home.x + 0.25 * out, y: home.y + 0.6 * out - (k <= 1 ? 1.1 * (1 - out) : 0) };
 }
 
 export function frame(t: number, p: Pose = {}, jitter = 0): BodyFrame {
