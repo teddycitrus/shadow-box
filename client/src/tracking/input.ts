@@ -61,7 +61,13 @@ export interface InputSource {
   onTick: (t: InputTick) => void;
   start(): Promise<void>;
   recalibrate(): void;
+  /** The camera's shutter: null when it cannot be chosen or there is no need to, else whether it is held short. */
+  readonly fastCamera: boolean | null;
+  setFastCamera(on: boolean): void;
 }
+
+/** Below this many pictures a second fast punches start to fall between two of them. */
+const SLOW_FPS = 25;
 
 const REPLAY = typeof location !== 'undefined' && new URLSearchParams(location.search).has('replay');
 
@@ -92,6 +98,16 @@ export class CameraInput implements InputSource {
 
   get video(): HTMLVideoElement {
     return this.tracker.video;
+  }
+
+  get fastCamera(): boolean | null {
+    if (!this.tracker.running || !this.tracker.canExpose) return null;
+    const fps = this.tracker.health.deliveredFps;
+    return this.tracker.fast || (fps > 0 && fps < SLOW_FPS) ? this.tracker.fast : null;
+  }
+
+  setFastCamera(on: boolean): void {
+    void this.tracker.setFast(on);
   }
 
   get health(): TrackerHealth | null {
@@ -192,6 +208,7 @@ export class KeyInput implements InputSource {
   readonly frame = null;
   readonly video = null;
   readonly health = null;
+  readonly fastCamera = null;
   readonly stats = 'keyboard';
   onTick: (t: InputTick) => void = () => {};
   private held = new Set<string>();
@@ -216,6 +233,7 @@ export class KeyInput implements InputSource {
   }
 
   recalibrate(): void {}
+  setFastCamera(): void {}
 
   private get low(): boolean {
     return this.y > 0.3;

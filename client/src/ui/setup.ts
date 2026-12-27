@@ -93,6 +93,8 @@ export class Setup {
   private fighter: FighterId;
   private ready = false;
   private was: boolean | null = null;
+  private shutter: HTMLButtonElement;
+  private shutterAt = 0;
   /** Set once by hand or by finishing the warm-up, so stepping back to the laptop is never needed. */
   private auto = true;
 
@@ -109,6 +111,12 @@ export class Setup {
       this.send();
     });
     const camera = input.kind === 'camera';
+    // Offered when a dim room makes the camera slow and the camera lets a page do something about it.
+    this.shutter = button('Faster camera', () => {
+      input.setFastCamera(!input.fastCamera);
+      this.shutterAt = performance.now() + 1_500;
+    });
+    this.shutter.hidden = true;
     this.root = h('div', { class: 'panel lobby' },
       h('h2', {}, opts.title),
       opts.code ? this.share(opts.code) : null,
@@ -123,7 +131,7 @@ export class Setup {
         input.recalibrate();
         this.auto = true;
         this.setReady(false);
-      }) : null),
+      }) : null, this.shutter),
       h('div', { class: 'row ready-row' }, this.readyBtn),
       camera
         ? h('p', { class: 'hint' }, 'Laptop at chest height, 1 to 2 m away, light in front of you. Stand as you would fight.')
@@ -167,6 +175,13 @@ export class Setup {
   /** Call every frame: follows the calibration and enables Ready. */
   update(): void {
     const { input } = this;
+    const now = performance.now();
+    if (now >= this.shutterAt) {
+      this.shutterAt = now + 1_000;
+      const fast = input.fastCamera;
+      this.shutter.hidden = fast === null;
+      setText(this.shutter, fast ? 'Normal camera' : 'Faster camera');
+    }
     const seen = input.calibrated, left = input.warmUp;
     const good = seen && left === 0;
     const s = input.status;

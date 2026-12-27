@@ -336,7 +336,7 @@ Free plan limits, reset daily at 00:00 UTC: 100,000 Worker requests and 100,000 
 ### Setup
 
 1. Put the laptop at chest height and stand 1 to 2 m away, so your head, shoulders and fists stay in the picture.
-2. Use good light in front of you, not behind you. Turn off low light compensation in your camera settings: in a dim room many webcams drop to 15 fps, and a fast punch then fits between two pictures. The webcam preview says so when the camera or tracking runs slow.
+2. Use good light in front of you, not behind you. Turn off low light compensation in your camera settings: in a dim room many webcams drop to 15 fps, and a fast punch then fits between two pictures. The webcam preview says so when the camera or tracking runs slow, and if your camera allows it the setup panel then offers **Faster camera**, which trades brightness for speed.
 3. Hold your hands up by your face for a second. The game measures your shoulders and where your guard sits.
 4. Punch the opponent in the face three times. This tells the game how high and how far you punch. The countdown starts by itself.
 

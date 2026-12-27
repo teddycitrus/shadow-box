@@ -48,6 +48,10 @@ class Rate {
   }
 }
 
+/** Exposure of the faster camera setting, short enough for 30 pictures a second and less blur, and where the choice is kept. */
+const FAST_MS = 20;
+const FAST_KEY = 'shadowbox:fastcamera';
+
 /**
  * Webcam plus the pose worker, all assets served locally. URL flags: ?replay=<url> tracks a video
  * file at ?replayRate= (default 1) instead of the camera, ?exposure=<ms> sets a manual exposure.
@@ -133,8 +137,8 @@ export class PoseTracker {
         audio: false,
       });
       this.video.srcObject = stream;
-      const exposure = Number(params.get('exposure'));
-      if (params.has('exposure') && exposure > 0) await this.setExposure(stream.getVideoTracks()[0], exposure);
+      const wanted = params.has('exposure') ? Number(params.get('exposure')) : localStorage.getItem(FAST_KEY) ? FAST_MS : 0;
+      if (wanted > 0) await this.setExposure(stream.getVideoTracks()[0], wanted);
       await this.video.play();
     }
     const mstp = await ready;
@@ -302,6 +306,32 @@ export class PoseTracker {
     const t = mediaTime * 1000;
     if (this.replayOff === null || this.replayOff + t < this.lastT - 500) this.replayOff = now - t;
     return this.replayOff + t;
+  }
+
+  /** Whether this camera lets a page choose how long it exposes. */
+  get canExpose(): boolean {
+    const t = this.replay ? undefined : (this.video.srcObject as MediaStream | null)?.getVideoTracks()[0];
+    const caps = (t?.getCapabilities?.() ?? {}) as ExposureCaps;
+    return !!caps.exposureTime && !!caps.exposureMode?.includes('manual');
+  }
+
+  /** True while the exposure is held short. */
+  get fast(): boolean {
+    return this.exposureMs !== null;
+  }
+
+  /**
+   * In a dim room a webcam exposes longer than a thirtieth of a second and so delivers fewer pictures.
+   * The player can trade brightness for speed; the choice is kept for the next visit.
+   */
+  async setFast(on: boolean): Promise<void> {
+    if (on) {
+      await this.setExposure((this.video.srcObject as MediaStream | null)?.getVideoTracks()[0], FAST_MS);
+      if (this.fast) localStorage.setItem(FAST_KEY, '1');
+    } else {
+      localStorage.removeItem(FAST_KEY);
+      await this.restoreExposure();
+    }
   }
 
   /**
