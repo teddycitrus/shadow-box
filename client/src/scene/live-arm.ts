@@ -41,8 +41,8 @@ interface Pose {
 const KEYS = ['reach', 'side', 'up', 'elbow', 'twist', 'turn'] as const;
 
 const GUARD: Record<'lead' | 'rear', Pose> = {
-  lead: { reach: 0.74, side: -11 * DEG, up: 8 * DEG, elbow: 16 * DEG, twist: 22 * DEG, turn: 0.15 },
-  rear: { reach: 0.64, side: -13 * DEG, up: 11 * DEG, elbow: 14 * DEG, twist: 14 * DEG, turn: 0 },
+  lead: { reach: 0.74, side: -8 * DEG, up: 7 * DEG, elbow: 16 * DEG, twist: 22 * DEG, turn: 0.15 },
+  rear: { reach: 0.68, side: -5 * DEG, up: 7 * DEG, elbow: 14 * DEG, twist: 14 * DEG, turn: 0 },
 };
 /** Arms knocked down and apart when a guard gives way. */
 const BROKEN: Pose = { reach: 0.8, side: 34 * DEG, up: -38 * DEG, elbow: 30 * DEG, twist: 20 * DEG, turn: 0 };
@@ -241,7 +241,7 @@ export class LiveArm {
     v1.addScaledVector(v3, st).normalize();
     v3.copy(a.point).addScaledVector(v1, -GLOVE).sub(v2);
     // A hook lands on the near side of the head and stops there.
-    v3.x += this.s * 0.065 * h;
+    v3.x += this.s * 0.035 * h;
     const all = this.upper + this.fore, d = v3.length();
     this.short = Math.max(0, d - all * REACH.max);
     out.reach = clamp(d / all, REACH.min, REACH.max);

@@ -135,7 +135,10 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
   function measured(p: Thrown): Punch {
     const punch: Punch = { type: p.type, hand: p.hand, target: p.target };
     const a = p.fist && find(p.fist, p.type, p.hand);
-    if (!a) return punch;
+    if (!a) {
+      if (foe) arms.settle(p.hand, p.type, centre(p.target));
+      return punch;
+    }
     arms.settle(p.hand, p.type, spot);
     // What is going to land stays on its spot while they move; a miss passes where they were.
     glued[p.hand] = a.miss ? null : { target: a.target, from: spot.clone().sub(centre(a.target)) };
@@ -146,22 +149,19 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
     me = t.body;
     stage.head.x = t.body.x;
     stage.head.y = t.body.y;
-    if (t.arms) arms.setArms(t.arms, input.stance === 'orthodox' ? 'right' : 'left');
-    else arms.setGuard(t.body.guard !== 'none');
+    arms.setArms(t.arms, input.stance === 'orthodox' ? 'right' : 'left');
     // On the canvas only hands that are really up count as getting up.
     const down = snap?.fighters[mySlot].status === 'down';
     link.body(down && !t.handsUp ? { ...t.body, guard: 'none' } : t.body, t.t);
     for (const l of t.launched) {
-      if (!t.arms) arms.launch(l.hand);
-      else if (l.fist && find(l.fist, 'jab', l.hand)) {
-        glued[l.hand] = null;
-        arms.throw(l.hand, l, spot);
-      }
+      if (!foe) continue;
+      if (!l.fist || !find(l.fist, 'jab', l.hand)) spot.copy(centre(l.target));
+      glued[l.hand] = null;
+      arms.throw(l.hand, l, spot);
     }
     for (const p of t.punches) {
       const { at, speed } = p;
       const punch = measured(p);
-      if (!t.arms) arms.punch(punch, Math.max(40, at + RULES.travelMs[punchKind(p.type)] - performance.now()), foe ? centre(p.target) : undefined);
       sound.breathOut(Math.min(1, speed / 18));
       if (fighting()) link.punch(punch, at);
       lastSent = `${p.type} ${punch.target}${punch.off?.x || punch.off?.y ? ' at the old spot' : ''} speed ${speed.toFixed(1)}, seen ${(performance.now() - at).toFixed(0)} ms ago`;
@@ -264,7 +264,7 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
     const at = foe ? foe.zonePosition(ev.zone, tmp) : tmp.set(0, 1.5, OPP_Z);
     const word = wordFor(ev, true);
     if (word) words.say(word.text, word.kind, at, stage.camera);
-    if (input.kind === 'camera' && ev.outcome !== 'dodge' && ev.outcome !== 'whiff') arms.knuckles(ev.punch.hand, at);
+    if (ev.outcome !== 'dodge' && ev.outcome !== 'whiff') arms.knuckles(ev.punch.hand, at);
     arms.contact(ev.outcome, ev.punch.hand);
     const pan = ev.zone.endsWith('left') ? 0.25 : -0.25;
     sound.hit({ kind: punchKind(ev.punch.type), target: ev.punch.target, strength: ev.outcome === 'block' ? 0.35 : strength, outcome: ev.outcome, pan, taken: false });
@@ -323,7 +323,7 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
     const j = arms.joints, a = (v: THREE.Vector3) => v.toArray().map((x) => Math.round(x * 1e4) / 1e4);
     return {
       cam: a(stage.camera.position), step: stage.step.now, head: foe ? a(centre('head')) : null, home: a(home),
-      arms: j && Object.fromEntries((['left', 'right'] as const).map((h) => [h, { s: a(j[h].shoulder), e: a(j[h].elbow), w: a(j[h].wrist), g: a(arms.knuckles(h, new THREE.Vector3())) }])),
+      arms: Object.fromEntries((['left', 'right'] as const).map((h) => [h, { s: a(j[h].shoulder), e: a(j[h].elbow), w: a(j[h].wrist), g: a(arms.knuckles(h, new THREE.Vector3())) }])),
     };
   };
 

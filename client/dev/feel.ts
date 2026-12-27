@@ -33,7 +33,7 @@ const arms = new FirstPersonArms();
 stage.camera.add(arms.object);
 const sparks = new Sparks();
 stage.scene.add(sparks.object);
-stage.cameraBase.position.set(0, 1.6, 0.62);
+stage.cameraBase.position.set(0, 1.6, 0.54);
 stage.cameraBase.target.set(0, 1.45, -0.62);
 if (manual) stage.renderer.setAnimationLoop(null);
 
@@ -162,11 +162,12 @@ function hand(type: PunchType): Punch['hand'] {
 function throwPunch(type: PunchType, target: Target, outcome: Outcome, strength = 0.4): void {
   const p: Punch = { type, hand: hand(type), target };
   const ms = RULES.travelMs[punchKind(type)];
-  arms.launch(p.hand);
+  const at0 = new THREE.Vector3(0, target === 'head' ? 1.56 : 1.15, -0.5), k = punchKind(type);
+  arms.throw(p.hand, { dx: k === 'hook' ? 1.3 : 0.3, dy: k === 'uppercut' ? 1.5 : 0.3, speed: 8 + 10 * strength }, at0);
   sound.breathOut(0.4 + 0.6 * strength);
-  after(35, () => arms.punch(p, ms - 35, new THREE.Vector3(0, target === 'head' ? 1.56 : 1.15, -0.55)));
+  after(80, () => arms.settle(p.hand, type, at0));
   after(ms, () => {
-    arms.contact(outcome);
+    arms.contact(outcome, p.hand);
     const side = p.hand === 'left' ? -1 : 1;
     sound.hit({ kind: punchKind(type), target, strength, outcome, pan: side * 0.25, taken: false });
     if (outcome !== 'hit' && outcome !== 'block') return;
@@ -210,6 +211,7 @@ stage.onUpdate((dt) => {
   const c = { ...me, dazed: Math.max(me.dazed, daze) };
   stage.setCondition(c);
   arms.setCondition(c);
+  stage.step.goal = arms.stepIn(stage.step.now);
   sound.setCondition(c);
   sound.setOpponent(them);
   foe.condition(them);
@@ -261,12 +263,12 @@ for (const [name, s] of [['light', 0.25], ['medium', 0.5], ['hardest', 1]] as co
 section('Taken, stopped', button('blocked', () => takePunch('cross', 'head', 'blocked', 0.4)), button('slipped', () => takePunch('cross', 'head', 'dodged', 0.4)), button('ducked hook', () => takePunch('leftHook', 'head', 'dodged', 0.6)));
 for (const target of ['head', 'body'] as const) section(`Throw, ${target}`, ...TYPES.map((t) => button(t, () => throwPunch(t, target, 'hit', t === 'jab' ? 0.2 : 0.55))));
 section('Throw, other', button('big cross', () => throwPunch('cross', 'head', 'hit', 1)), button('blocked cross', () => throwPunch('cross', 'head', 'block')), button('missed cross', () => throwPunch('cross', 'head', 'dodge')), button('missed hook', () => throwPunch('leftHook', 'head', 'dodge')));
-let guard = false;
-const guardBtn = button('Guard', () => {
-  arms.setGuard((guard = !guard));
-  guardBtn.classList.toggle('on', guard);
+let broken = false;
+const brokenBtn = button('Guard broken', () => {
+  arms.setBroken((broken = !broken));
+  brokenBtn.classList.toggle('on', broken);
 });
-section('Arms', guardBtn);
+section('Arms', brokenBtn, button('Blocked hit', () => arms.absorb(0.6)));
 
 // ---------------------------------------------------------------- for scripts
 

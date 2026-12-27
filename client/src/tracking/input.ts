@@ -31,6 +31,8 @@ export interface Launched {
   speed: number;
   /** Where the fist is, in metres from the eyes, for a tracked arm. */
   fist: P3 | null;
+  /** Head or body, for a key press. */
+  target: Target;
 }
 
 export interface InputTick {
@@ -41,8 +43,7 @@ export interface InputTick {
   /** Hands really held up by the face; a body in guard only needs hands that are not out. */
   handsUp: boolean;
   punches: Thrown[];
-  /** What the player's arms do; null on the keyboard. */
-  arms: Record<Hand, ArmLook> | null;
+  arms: Record<Hand, ArmLook>;
 }
 
 export interface InputSource {
@@ -142,7 +143,7 @@ export class CameraInput implements InputSource {
     const arms = this.arms(f, r.strikes);
     // A hand that is not out is home, and the gloves on screen are up: so is the guard.
     const guard = !this.watch.home(f.t) ? 'none' : r.crouched ? 'full' : 'high';
-    const launched = r.strikes.map((s): Launched => ({ hand: s.hand, dx: s.dx, dy: s.dy, speed: s.speed, fist: this.solver.peek(s.hand, s.startT) }));
+    const launched = r.strikes.map((s): Launched => ({ hand: s.hand, dx: s.dx, dy: s.dy, speed: s.speed, fist: this.solver.peek(s.hand, s.startT), target: 'head' }));
     const punches = this.namer.update(f, r.strikes, this.reader.strikes.scale).map(({ strike, kind }): Thrown => ({
       type: punchType(kind, strike.hand, this.stance), hand: strike.hand, target: 'head', at: strike.t, speed: strike.speed,
       fist: this.solver.fist(strike.hand, strike.startT),
@@ -171,9 +172,15 @@ const PUNCH_KEYS: Record<string, PunchType> = {
   KeyJ: 'jab', KeyK: 'cross', KeyU: 'leftHook', KeyI: 'rightHook', KeyN: 'leftUppercut', KeyM: 'rightUppercut',
 };
 
+/** The movement a player would make on camera for each punch, in shoulder widths: toward the midline and up. */
+const KEY_SWING: Record<string, [number, number]> = { straight: [0.3, 0.35], Hook: [1.3, 0.2], Uppercut: [0.2, 1.5] };
+/** As long as a tracked arm takes to be home again. */
+const KEY_ARM_OUT_MS = 360;
+const AT_HOME: ArmLook = { out: 0, side: 0, up: 0, elbow: 0.5 };
+
 export const KEY_HELP = [
   ['J', 'Jab'], ['K', 'Cross'], ['U / I', 'Left / right hook'], ['N / M', 'Left / right uppercut'],
-  ['S (hold)', 'Duck, and punch at the body'], ['Space (hold)', 'High guard'], ['A / D (hold)', 'Slip left / right'],
+  ['S (hold)', 'Duck, and punch at the body'], ['Space (hold)', 'Get up from the canvas'], ['A / D (hold)', 'Slip left / right'],
 ] as const;
 
 /** ?keys=1: every punch and defense from the keyboard, no camera. */
@@ -191,6 +198,7 @@ export class KeyInput implements InputSource {
   private held = new Set<string>();
   private queue: InputTick['punches'] = [];
   private free: Record<Hand, number> = { left: 0, right: 0 };
+  private out = -Infinity;
   private x = 0;
   private y = 0;
 
@@ -220,6 +228,7 @@ export class KeyInput implements InputSource {
     if (now < this.free[hand]) return;
     this.free[hand] = now + 220;
     this.queue.push({ type, hand, target: this.low ? 'body' : 'head', at: now, speed: 12, fist: null });
+    this.out = now;
   }
 
   private tick(): void {
@@ -230,9 +239,14 @@ export class KeyInput implements InputSource {
     this.y += (ty - this.y) * 0.22;
     const punches = this.queue;
     this.queue = [];
+    const now = performance.now(), home = now - this.out > KEY_ARM_OUT_MS, some = () => (Math.random() - 0.5) * 0.3;
     this.onTick({
-      t: performance.now(), body: { x: this.x, y: this.y, guard: !h.has('Space') ? 'none' : this.low ? 'full' : 'high' },
-      handsUp: h.has('Space'), launched: punches.map((p): Launched => ({ hand: p.hand, dx: 0, dy: 0, speed: p.speed, fist: null })), punches, arms: null,
+      t: now, body: { x: this.x, y: this.y, guard: !home ? 'none' : this.low ? 'full' : 'high' }, handsUp: h.has('Space'),
+      launched: punches.map(({ type, hand, speed, target }): Launched => {
+        const [dx, dy] = KEY_SWING[type.replace(/^(left|right)/, '')] ?? KEY_SWING.straight;
+        return { hand, dx: dx + some(), dy: dy + some(), speed, fist: null, target };
+      }),
+      punches, arms: { left: AT_HOME, right: AT_HOME },
     });
   }
 }

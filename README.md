@@ -421,7 +421,7 @@ All numbers come from `shared/rules.ts`.
 | U / I | Left / right hook |
 | N / M | Left / right uppercut |
 | S (hold) | Duck, and punch at the body |
-| Space (hold) | Guard |
+| Space (hold) | Get up from the canvas |
 | A / D (hold) | Slip left / right |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
