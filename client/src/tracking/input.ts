@@ -7,7 +7,6 @@ import { handFor, Namer, punchType } from './names.ts';
 import { PoseTracker, type TrackerHealth } from './pose.ts';
 import { BodyReader, measureStance, type Read, type Stance2D } from './reader.ts';
 import { SessionLog } from './session.ts';
-import type { Strike } from './strike.ts';
 
 export interface Thrown {
   type: PunchType;
@@ -131,7 +130,7 @@ export class CameraInput implements InputSource {
       if (this.status.stage === 'done') this.begin(this.status.stance);
       if (f) {
         const up = looksLikeGuard(f);
-        this.onTick({ t: f.t, body: { ...NEUTRAL, guard: up ? 'high' : 'none' }, handsUp: up, launched: [], punches: [], arms: this.arms(f, []) });
+        this.onTick({ t: f.t, body: { ...NEUTRAL, guard: up ? 'high' : 'none' }, handsUp: up, launched: [], punches: [], arms: this.watch.update(f.t, this.solver.update(f), this.solver.reach, []) });
       }
       return;
     }
@@ -140,11 +139,12 @@ export class CameraInput implements InputSource {
     const r = this.reader.update(f);
     this.last = r;
     for (const s of r.strikes) this.solver.threw(s.t);
-    const arms = this.arms(f, r.strikes);
+    const at = this.solver.update(f);
+    const arms = this.watch.update(f.t, at, this.solver.reach, r.strikes);
     // A hand that is not out is home, and the gloves on screen are up: so is the guard.
     const guard = !this.watch.home(f.t) ? 'none' : r.crouched ? 'full' : 'high';
     const launched = r.strikes.map((s): Launched => ({ hand: s.hand, dx: s.dx, dy: s.dy, speed: s.speed, fist: this.solver.peek(s.hand, s.startT), target: 'head' }));
-    const punches = this.namer.update(f, r.strikes, this.reader.strikes.scale).map(({ strike, kind }): Thrown => ({
+    const punches = this.namer.update(f, at, r.strikes, this.reader.strikes.scale).map(({ strike, kind }): Thrown => ({
       type: punchType(kind, strike.hand, this.stance), hand: strike.hand, target: 'head', at: strike.t, speed: strike.speed,
       fist: this.solver.fist(strike.hand, strike.startT),
     }));
@@ -155,10 +155,6 @@ export class CameraInput implements InputSource {
       this.healthAt = f.t + 2_000;
       this.log!.mark(f.t, 'health', h);
     }
-  }
-
-  private arms(f: BodyFrame, strikes: Strike[]): Record<Hand, ArmLook> {
-    return this.watch.update(f.t, this.solver.update(f), this.solver.reach, strikes);
   }
 
   private begin(stance: Stance2D): void {

@@ -33,9 +33,9 @@ for (const name of order) {
     const f = { ...g, t: g.t + shift };
     const fresh = d.update(f);
     for (const k of fresh) s.threw(k.t);
-    s.update(f);
+    const arms = s.update(f);
     // The same steps as in the game: named NAME_MS after the strike, from where the fist got to by then.
-    for (const { strike, kind } of namer.update(f, fresh, d.scale)) {
+    for (const { strike, kind } of namer.update(f, arms, fresh, d.scale)) {
       const p = s.fist(strike.hand, strike.startT)!;
       const { target } = aimAt({ x: p.x, y: FOE.home.y + p.y + FACE_BELOW_EYE }, punchType(kind, strike.hand, 'orthodox'), strike.hand, FOE);
       ends.push({ hand: strike.hand, t: (strike.t - shift - t0) / 1000, p, target });

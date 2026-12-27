@@ -211,7 +211,7 @@ flowchart LR
 2. **MoveNet** finds 17 joints in about 13 ms on two CPU threads, so tracking never waits for the graphics card and drawing never waits for tracking.
 3. **The stroke detector** (`strike.ts`) cuts every hand's path into strokes at the points where it rests or turns. A stroke that goes out at least 0.45 shoulder widths and reaches 6 shoulder widths per second is a strike. Strokes that bring the hand home, drop it, or move both hands together are not.
 4. **The strike network** (`strike-net.ts`) looks at the picture itself. A fist coming straight at the lens hardly moves on screen, it grows; joints alone miss that. It is a small convolutional network over five 48 x 48 crops from the last 170 ms plus the joints, run in plain JavaScript.
-5. **Naming** waits 80 ms for the fist to show where it is going. A strike always gets a name; nothing can turn it down.
+5. **Naming** (`names.ts`) waits 80 ms for the fist to show where it is going. Three tiny networks and a few limits on the path vote on 60 numbers that describe the punch, half of them in metres rather than on screen, because up close perspective slides a straight punch sideways across the picture. A strike always gets a name; nothing can turn it down.
 6. **The head** is the average of nose and ears. Its offset is sent as it is, with no threshold in between, so a dodge counts as fast as the camera sees it.
 
 ### Your Arms
@@ -260,10 +260,10 @@ Measured on recordings of eight people: the owner's sessions and drills, and pub
 | The owner's drills | 38 of 39 found, 4 false strikes a minute |
 | People who wave, talk or weave and never punch | 19 false strikes a minute |
 | Time of detection | 120 ms before the arm is fully out (median) |
-| Straight, hook or uppercut, as named during play (limits fitted on some of the same punches) | 90 of 131 |
+| Straight, hook or uppercut, as named during play | 124 of 164 (strangers 81 of 112, owner 43 of 52) |
 | Head or body, from the fist alone (one person, eight clips) | 29 of 31 |
 
-Every person was held out of the training of the network that judged them. That was one network; the game averages three, trained on all recordings, which have not been scored on held-out people. False strikes on strangers are mostly the same hand winding up or coming back.
+Every person (for names: every clip) was held out of the training of the network that judged them. The path limits that vote on names were fitted on the owner's drills. That was one network; the game averages three, trained on all recordings, which have not been scored on held-out people. False strikes on strangers are mostly the same hand winding up or coming back.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -463,7 +463,7 @@ npx tsx scripts/sim-fights.ts               # win rates of stand-in players agai
 
 ### Training The Strike Network
 
-`assets/strike-net/train.py` holds the steps in its header: export pictures of the labelled clips and of the game's own fighters filmed as a webcam would see them, add the recordings that hold joints only, then train. `--cv` holds out every person in turn, `--final` writes `client/public/models/strike.bin`.
+`assets/strike-net/train.py` holds the steps in its header: export pictures of the labelled clips and of the game's own fighters filmed as a webcam would see them, add the recordings that hold joints only, then train. `--cv` holds out every person in turn, `--final` writes `client/public/models/strike.bin`. `describe.ts` and `names.py` in the same folder train the naming of punches on the same data.
 
 ### Art Pipeline
 

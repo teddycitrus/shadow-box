@@ -41,7 +41,7 @@ describe('a camera player in a practice fight', () => {
       link.body(t.body, t.t);
       for (const { type, hand, at, fist } of t.punches) {
         const { target, off } = aimAt({ x: fist!.x, y: home.y + fist!.y + FACE_BELOW_EYE }, type, hand, foe);
-        named.push(`${type} ${target}`);
+        named.push(`${hand} ${target}`);
         link.punch({ type, hand, target, off }, at);
       }
     };
@@ -65,7 +65,8 @@ describe('a camera player in a practice fight', () => {
       const at = performance.now();
       for (let i = 0; i < 16; i++) step({ throws: [{ hand, kind, at, ms, low }] });
     }
-    const want = plan.flatMap(([kind, hand, low]) => Array(3).fill(`${kind === 'straight' ? (hand === 'left' ? 'jab' : 'cross') : `${hand}${kind === 'hook' ? 'Hook' : 'Uppercut'}`} ${low ? 'body' : 'head'}`));
+    // A stick figure moves too little like a person for its punches to be named; names.test.ts uses real ones.
+    const want = plan.flatMap(([, hand, low]) => Array(3).fill(`${hand} ${low ? 'body' : 'head'}`));
     expect(named).toEqual(want);
     const mine = events.filter((e): e is LandEvent => e.e === 'land' && e.attacker === 0);
     const thrown = events.filter((e) => e.e === 'throw' && e.slot === 0).length;

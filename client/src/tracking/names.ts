@@ -1,8 +1,12 @@
 import type { Hand, PunchType, Stance } from '../../../shared/types.ts';
+import type { ArmAt } from './arms3d.ts';
 import { ARM, type BodyFrame } from './keypoints.ts';
+import model from './names.json';
 import type { Strike } from './strike.ts';
 
 export type Kind = 'straight' | 'hook' | 'uppercut';
+
+const MODEL = model as Layers;
 
 /**
  * A strike is named once the hand has shown where it is going: this long after it was seen, still
@@ -31,25 +35,99 @@ function armOf(f: BodyFrame, hand: Hand, sw: number): Arm {
   };
 }
 
-export const FEATURES = ['dx', 'dy', 'startNose', 'endNose', 'elbow', 'foreX', 'foreY', 'elbowRise', 'slope'] as const;
-
-/** What tells the punches apart: how far and which way the fist went, and how the arm is bent. */
-export function shape(start: BodyFrame, now: BodyFrame, hand: Hand, sw: number): number[] {
-  const a = armOf(start, hand, sw), b = armOf(now, hand, sw);
+/**
+ * A punch in numbers, from the picture it was launched on (`from`) to the one that names it (`to`):
+ * how far and which way the fist went, how much it swung out or dipped on the way, and how the arm is
+ * bent, first on screen, then in metres from the shoulder. The second half matters up close, where
+ * perspective alone slides a straight punch sideways across the picture. assets/strike-net/names.py
+ * trains on this, so any change here needs a new training run.
+ */
+export function describe(frames: BodyFrame[], arms: Record<Hand, ArmAt>[], from: number, to: number, hand: Hand, sw: number): number[] {
+  const { shoulder, elbow, wrist } = ARM[hand], s = hand === 'left' ? -1 : 1;
+  const w0 = frames[from].p[wrist];
+  let far = from, best = -1;
+  for (let k = from; k <= to; k++) {
+    const w = frames[k].p[wrist], d = Math.hypot(w.x - w0.x, w.y - w0.y);
+    if (d > best) [far, best] = [k, d];
+  }
+  const a = armOf(frames[from], hand, sw), b = armOf(frames[far], hand, sw);
   const dx = b.wx - a.wx, dy = b.wy - a.wy;
-  return [dx, dy, a.wy - a.ny, b.wy - b.ny, b.ey - b.sy, b.wx - b.ex, b.wy - b.ey, b.ey - a.ey, Math.atan2(dy, Math.max(0.05, dx))];
+  let out = 0, low = 0, bow = 0;
+  for (let k = from; k <= far; k++) {
+    const w = frames[k].p[wrist], x = (s * (w.x - w0.x)) / sw, y = -(w.y - w0.y) / sw;
+    out = Math.min(out, x);
+    low = Math.min(low, y);
+    const off = (x * dy - y * dx) / Math.sqrt(dx * dx + dy * dy + 1e-4);
+    if (Math.abs(off) > Math.abs(bow)) bow = off;
+  }
+  const bent = (k: number) => {
+    const w = frames[k].p[wrist], e = frames[k].p[elbow], sh = frames[k].p[shoulder];
+    return [(s * (w.x - e.x)) / sw, -(w.y - e.y) / sw, (s * (e.x - sh.x)) / sw, -(e.y - sh.y) / sw];
+  };
+  const fore = ({ wrist: w, elbow: e }: ArmAt) => {
+    const x = s * (w.x - e.x), y = w.y - e.y, z = w.z - e.z, l = Math.hypot(x, y, z) || 1;
+    return [x / l, y / l, z / l];
+  };
+  const p = arms[from][hand], q = arms[far][hand];
+  return [
+    dx, dy, a.wy - a.ny, b.wy - b.ny, b.ey - b.sy, b.wx - b.ex, b.wy - b.ey, b.ey - a.ey, Math.atan2(dy, Math.max(0.05, dx)), out, low, bow,
+    ...bent(from), ...bent(far), ...bent(to), ...fore(p), ...fore(q), q.wrist.z - p.wrist.z,
+    ...inSpace(arms, from, to, s, hand), (frames[to].t - frames[from].t) / 1000,
+  ];
+}
+
+/** The same punch in metres from the shoulder: outward from the body, up, forward. */
+function inSpace(arms: Record<Hand, ArmAt>[], from: number, to: number, s: number, hand: Hand): number[] {
+  const at = (k: number, j: 'wrist' | 'elbow') => {
+    const a = arms[k][hand];
+    return [s * (a[j].x - a.shoulder.x), a[j].y - a.shoulder.y, a[j].z - a.shoulder.z];
+  };
+  const start = at(from, 'wrist'), gone = (k: number) => at(k, 'wrist').map((v, i) => v - start[i]);
+  let far = from, best = -1;
+  for (let k = from; k <= to; k++) {
+    const d = Math.hypot(...gone(k));
+    if (d > best) [far, best] = [k, d];
+  }
+  const d = gone(far), l = Math.hypot(...d) || 1, end = at(far, 'wrist');
+  let out = 0, low = 0;
+  for (let k = from; k <= far; k++) {
+    const g = gone(k);
+    out = Math.max(out, g[0]);
+    low = Math.min(low, g[1]);
+  }
+  return [...d, ...d.map((v) => v / l), l, out, low, ...start, ...end, ...at(from, 'elbow'), ...at(far, 'elbow'), ...at(to, 'wrist'), ...at(to, 'elbow'), Math.hypot(end[1], end[2])];
 }
 
 /**
- * Sideways is a hook, a steep rise from below the chin an uppercut, the rest straight. The limits
- * fit punches of seven people facing the camera: 85% right on whole punches, 69% (90 of 131) at the
- * moment the game has to decide.
+ * Limits on the path alone: sideways is a hook, a steep rise from below the chin an uppercut, the
+ * rest straight. They fit the owner's drills better than the networks do, which know more people.
  */
-export function kindOf(v: number[]): Kind {
-  const [dx, dy, start] = v;
-  if (dx >= 0.95 && dx > Math.abs(dy)) return 'hook';
-  if (dy >= 1.1 && dy > 1.3 * dx && start < -0.5) return 'uppercut';
-  return 'straight';
+function byPath([dx, dy, start]: number[]): number {
+  if (dx >= 0.95 && dx > Math.abs(dy)) return 1;
+  return dy >= 1.1 && dy > 1.3 * dx && start < -0.5 ? 2 : 0;
+}
+/** What the path limits count next to the networks, whose votes add up to 1. */
+const PATH_VOTE = 0.5;
+
+interface Layers {
+  mean: number[];
+  std: number[];
+  /** Per network: weights and biases of the hidden and of the last layer, row by row. */
+  nets: { w1: number[][]; b1: number[]; w2: number[][]; b2: number[] }[];
+}
+
+/** The most likely kind: a few small networks vote, and the path limits have a say. */
+export function kindOf(v: number[], m: Layers = MODEL): Kind {
+  const x = v.map((q, i) => Math.max(-4, Math.min(4, (q - m.mean[i]) / m.std[i])));
+  const sum = [0, 0, 0];
+  sum[byPath(v)] = PATH_VOTE * m.nets.length;
+  for (const n of m.nets) {
+    const h = n.w1.map((row, i) => Math.max(0, row.reduce((t, w, j) => t + w * x[j], n.b1[i])));
+    const o = n.w2.map((row, i) => row.reduce((t, w, j) => t + w * h[j], n.b2[i]));
+    const top = Math.max(...o), e = o.map((q) => Math.exp(q - top)), all = e[0] + e[1] + e[2];
+    e.forEach((q, i) => (sum[i] += q / all));
+  }
+  return (['straight', 'hook', 'uppercut'] as const)[sum.indexOf(Math.max(...sum))];
 }
 
 export function punchType(kind: Kind, hand: Hand, stance: Stance): PunchType {
@@ -66,32 +144,24 @@ export function handFor(type: PunchType, stance: Stance): Hand {
 /** Keeps the last moments of the arms and names each strike when its shape is clear. */
 export class Namer {
   private frames: BodyFrame[] = [];
+  private arms: Record<Hand, ArmAt>[] = [];
   private open: Strike[] = [];
 
-  update(f: BodyFrame, fresh: Strike[], sw: number): { strike: Strike; kind: Kind }[] {
+  update(f: BodyFrame, arms: Record<Hand, ArmAt>, fresh: Strike[], sw: number): { strike: Strike; kind: Kind }[] {
     this.frames.push(f);
-    while (this.frames.length > 2 && f.t - this.frames[0].t > 900) this.frames.shift();
+    this.arms.push(arms);
+    while (this.frames.length > 2 && f.t - this.frames[0].t > 900) {
+      this.frames.shift();
+      this.arms.shift();
+    }
     this.open.push(...fresh);
     const out: { strike: Strike; kind: Kind }[] = [];
     this.open = this.open.filter((s) => {
       if (f.t - s.t < NAME_MS) return true;
-      out.push({ strike: s, kind: kindOf(shape(...this.reach(s, sw), s.hand, sw)) });
+      const from = Math.max(0, this.frames.findIndex((x) => x.t >= s.startT));
+      out.push({ strike: s, kind: kindOf(describe(this.frames, this.arms, from, this.frames.length - 1, s.hand, sw)) });
       return false;
     });
     return out;
-  }
-
-  /** The frame the strike was launched on and the one where the fist was furthest out: a fast hand may already be on its way back. */
-  private reach(s: Strike, sw: number): [BodyFrame, BodyFrame] {
-    const from = this.frames.filter((x) => x.t >= s.startT);
-    const start = from[0] ?? this.frames[0];
-    const a = armOf(start, s.hand, sw);
-    let far = start, best = -1;
-    for (const f of from) {
-      const b = armOf(f, s.hand, sw);
-      const d = Math.hypot(b.wx - a.wx, b.wy - a.wy);
-      if (d > best) [far, best] = [f, d];
-    }
-    return [start, far];
   }
 }
