@@ -16,7 +16,8 @@
     "cf:dev": "npm run build && wrangler dev",
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc --noEmit -p worker",
-    "gen:audio": "tsx scripts/gen-audio.ts"
+    "gen:audio": "tsx scripts/gen-audio.ts",
+    "gen:voices": "tsx --env-file=.env scripts/gen-voices.ts"
   },
   "dependencies": {
     "@litertjs/core": "2.6.0",

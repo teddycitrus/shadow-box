@@ -28,12 +28,17 @@ export class ConditionTracker {
   /** Strength of the current daze, how long it lasts and how much of that has passed, in seconds. */
   private daze = { peak: 0, lasts: 1, age: 1 };
 
+  /** As of the last update. */
+  get now(): Condition {
+    return { hurt: this.hurt, tired: this.tired, dazed: this.dazed };
+  }
+
   update(dt: number, me: FighterSnapshot): Condition {
     this.hurt = follow(this.hurt, hurtFrom(me.hp), dt, 0.3, 1.2);
     this.tired = follow(this.tired, tiredFrom(me.stamina), dt, 0.5, 1.8);
     this.daze.age += dt;
     this.dazed = follow(this.dazed, this.dazeNow(), dt, 0.05, 0.12);
-    return { hurt: this.hurt, tired: this.tired, dazed: this.dazed };
+    return this.now;
   }
 
   /** `strength` 0 to 1. Only heavy punches to the head daze; a second one while dazed adds to the first. */

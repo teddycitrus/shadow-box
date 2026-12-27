@@ -11,3 +11,5 @@
 | softOut, softIn | [Heavy Breathing Man/Boy](https://freesound.org/people/darranambler/sounds/321669/) | darranambler |
 
 Each take was cut at its onset, high-passed, brought to equal loudness over its first 60 ms (hits) or its whole length (breaths), and faded out. Heartbeat, ear ringing, air, sweat and the low end of every hit are synthesized in `client/src/audio/dsp.ts` and `body.ts`.
+
+`voice_<id>.mp3` (the fighters' grunts), `announcer_*.mp3`, the music and the other effects were generated with ElevenLabs by `scripts/gen-voices.ts` and `scripts/gen-audio.ts`. The fighters and the announcer are invented; no real person's voice was cloned.

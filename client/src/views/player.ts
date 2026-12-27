@@ -16,7 +16,7 @@ import { HEAD_GAIN, Stage } from '../scene/stage.ts';
 import { FACE_BELOW_EYE, type P3 } from '../tracking/arms3d.ts';
 import type { InputSource, Thrown } from '../tracking/input.ts';
 import type { SessionLog } from '../tracking/session.ts';
-import { callRound, commonEvent } from '../ui/announce.ts';
+import { callRound, commonEvent, fighterVoices } from '../ui/announce.ts';
 import { initialNotice, noticeCopy, noticeDebug, noticeIssue, stepNotice } from '../ui/camera-notice.ts';
 import { button, flag, go, h } from '../ui/dom.ts';
 import { Hud } from '../ui/hud.ts';
@@ -74,6 +74,19 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
     stage.scene.add(f.object);
   };
   void loadFoe(foeId);
+
+  let introduced: FighterId | null = null;
+  /** The announcer names the opponent once, before the fight. */
+  const introduce = async (id: FighterId) => {
+    if (introduced === id || sound.muted) return;
+    introduced = id;
+    await sound.unlock();
+    await sound.prepare([id]);
+    if (foeId === id && (!snap || snap.phase === 'lobby')) sound.announce(`${mySlot === 0 ? 'blue' : 'red'}_${id}`);
+  };
+  if (opts.practice) void introduce(foeId);
+  /** Whose voice belongs to which corner; the player has no voice but their own. */
+  const heard = (): [FighterId | null, FighterId | null] => (mySlot === 0 ? [null, foeId] : [foeId, null]);
 
   const arms = new FirstPersonArms();
   stage.camera.add(arms.object);
@@ -175,7 +188,10 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
     lobby(ps, spectators) {
       setup.lobby(ps, spectators, mySlot);
       const them = ps[other(mySlot)];
-      if (them && !opts.practice) void loadFoe(them.fighter);
+      if (them && !opts.practice) {
+        void loadFoe(them.fighter);
+        void introduce(them.fighter);
+      }
     },
     state(s, rejoinMs) {
       const first = !snap || snap.phase === 'lobby' || snap.phase === 'ended';
@@ -218,7 +234,9 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
   };
 
   function onEvent(ev: MatchEvent): void {
-    commonEvent(ev, hud, names(), stage.scene);
+    commonEvent(ev, hud, names(), stage.scene, heard());
+    const worn = theirs.now.tired;
+    fighterVoices(ev, heard(), [worn, worn]);
     const foeSlot = other(mySlot);
     switch (ev.e) {
       case 'throw':

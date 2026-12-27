@@ -436,6 +436,7 @@ Effects, crowd, announcer and music are files in `client/public/audio/`; anythin
 
 * **Impacts** are layered from recorded glove and body takes and differ by punch, target, strength and block, so no two sound alike (`bank.ts`).
 * **The body** (`body.ts`): panting follows stamina, a heartbeat follows health and drives the pulse at the edge of the picture, and a heavy head shot rings the ears while the whole mix goes dull and comes back.
+* **The fighters** each have a voice of their own: effort on their punches, pain, the air going out on a body shot. The announcer calls both corners and the winner by name. `npm run gen:voices` and `npm run gen:audio` made them with ElevenLabs (key in `.env`, `ffmpeg` on the path); the first measures pitch and length and has speech recognition check that every take sounds like a boxer.
 * **The room** reacts through `ui/announce.ts`: crowd swells, stamps with the referee's count, and ducks under big moments.
 * Online, every client plays an event's sounds at the same server moment with the same random choices.
 

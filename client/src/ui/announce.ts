@@ -1,6 +1,7 @@
 import { punchKind, RULES } from '../../../shared/rules.ts';
+import type { FighterId } from '../../../shared/roster.ts';
 import type { MatchEvent, MatchSnapshot, Phase } from '../../../shared/types.ts';
-import { ANNOUNCER_LINES, sound, type LineKey } from '../audio/sound.ts';
+import { lineText, sound, type LineKey } from '../audio/sound.ts';
 import { exciteCrowd } from '../scene/arena.ts';
 import type { Hud } from './hud.ts';
 import { resultText } from './hud.ts';
@@ -8,6 +9,29 @@ import type * as THREE from 'three';
 
 /** Swoosh level per punch kind, so jabs whisper and hooks cut the air. */
 const THROW_GAIN = { jab: 0.65, cross: 0.85, hook: 1, uppercut: 1 } as const;
+
+/** How often a punch is thrown with a grunt; jabs mostly go out on a breath. */
+const GRUNT = { jab: 0.25, cross: 0.65, hook: 0.8, uppercut: 0.9 } as const;
+/** The glove arrives this long after the grunt begins, seconds. */
+const GRUNT_LEAD = 0.14;
+
+/**
+ * The fighters' own voices. `ids` names who is heard: null for the player, who has a breath of their
+ * own, or for nobody. `tired` is how worn out each of them is.
+ */
+export function fighterVoices(ev: MatchEvent, ids: [FighterId | null, FighterId | null], tired: [number, number], pan: [number, number] = [0, 0]): void {
+  if (ev.e === 'throw') {
+    const id = ids[ev.slot], kind = punchKind(ev.punch.type);
+    if (id && sound.rand() < GRUNT[kind]) sound.voice(id, 'effort', { strength: GRUNT[kind], tired: tired[ev.slot], pan: pan[ev.slot], delay: Math.max(0, ev.ms / 1000 - GRUNT_LEAD) });
+  } else if (ev.e === 'land' && ev.outcome === 'hit') {
+    const slot = ev.attacker === 0 ? 1 : 0, id = ids[slot], strength = Math.min(1, ev.damage / 10);
+    // A touch is taken in silence, a hard one never is.
+    if (id && sound.rand() < 0.25 + strength) sound.voice(id, ev.punch.target === 'body' ? 'body' : 'pain', { strength, tired: tired[slot], pan: pan[slot], delay: 0.06 });
+  } else if (ev.e === 'knockdown') {
+    const id = ids[ev.slot];
+    if (id) sound.voice(id, 'down', { strength: 0.8, tired: tired[ev.slot], pan: pan[ev.slot], delay: 0.25 });
+  }
+}
 
 /** The round is announced this long before it starts, so nothing covers the opponent once punches count. */
 const ROUND_CALL_MS = 1_900;
@@ -21,16 +45,16 @@ export function callRound(s: MatchSnapshot, hud: Hud): void {
     called = s.round + 1;
     const k: LineKey = called === 1 ? 'round1' : called === 2 ? 'round2' : 'round3';
     sound.announce(k);
-    hud.say(ANNOUNCER_LINES[k]);
+    hud.say(lineText(k));
     hud.show(called === RULES.rounds ? 'Final round' : `Round ${called}`, 1300, 'round');
   }
 }
 
 /** Sounds, crowd, announcer and banners shared by player and spectator views. */
-export function commonEvent(ev: MatchEvent, hud: Hud, names: [string, string], scene: THREE.Scene): void {
+export function commonEvent(ev: MatchEvent, hud: Hud, names: [string, string], scene: THREE.Scene, ids: [FighterId | null, FighterId | null] = [null, null]): void {
   const say = (k: LineKey) => {
     sound.announce(k);
-    hud.say(ANNOUNCER_LINES[k]);
+    hud.say(lineText(k));
   };
   const excite = (k: number) => {
     exciteCrowd(scene, k);
@@ -113,7 +137,11 @@ export function commonEvent(ev: MatchEvent, hud: Hud, names: [string, string], s
       }
       if (r.winner !== null) sound.sfx('fanfare', { delay: r.kind === 'ko' || r.kind === 'tko' ? 1.6 : 0.8 });
       say(r.kind === 'draw' ? 'draw' : r.kind);
-      if (r.winner !== null) setTimeout(() => say(r.winner === 0 ? 'red_wins' : 'blue_wins'), 300);
+      if (r.winner !== null) {
+        const id = ids[r.winner];
+        // After the verdict, so the two never talk over each other.
+        setTimeout(() => say(id ? `wins_${id}` : r.winner === 0 ? 'red_wins' : 'blue_wins'), id ? (r.kind === 'decision' ? 3_300 : 1_500) : 300);
+      }
       hud.show(resultText(r, names), 0, `result ${r.kind}`);
       break;
     }

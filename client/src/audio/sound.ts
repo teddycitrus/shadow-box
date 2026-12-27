@@ -1,3 +1,5 @@
+import { ROSTER, type FighterId } from '../../../shared/roster.ts';
+import voices from './voices.json';
 import type { Condition } from '../scene/contracts.ts';
 import { BodySound, type HitSound } from './body.ts';
 import { SFX_NAMES, playSynth, startCrowd, type SfxName } from './synth.ts';
@@ -23,7 +25,25 @@ export const ANNOUNCER_LINES = {
   blue_wins: 'Blue corner wins!',
 } as const;
 
-export type LineKey = keyof typeof ANNOUNCER_LINES;
+/** What the announcer says about a fighter, with the name filled in. */
+export const NAME_LINES = {
+  red: (name: string) => `In the red corner... ${name}!`,
+  blue: (name: string) => `In the blue corner... ${name}!`,
+  wins: (name: string) => `And the winner... ${name}!`,
+};
+export type LineKey = keyof typeof ANNOUNCER_LINES | `${keyof typeof NAME_LINES}_${FighterId}`;
+
+export function lineText(k: LineKey): string {
+  if (k in ANNOUNCER_LINES) return ANNOUNCER_LINES[k as keyof typeof ANNOUNCER_LINES];
+  const [what, id] = k.split('_') as [keyof typeof NAME_LINES, FighterId];
+  return NAME_LINES[what](ROSTER[id].name);
+}
+
+/** Sounds a fighter makes. The cuts in audio/voice_<id>.mp3, start and length in seconds, come from scripts/gen-voices.ts. */
+export type VoiceKind = 'effort' | 'pain' | 'body' | 'down';
+const VOICES = voices as unknown as Partial<Record<FighterId, Record<VoiceKind, [number, number][]>>>;
+/** Measured to sit 5 to 8 dB under the punch they belong to: the glove first, then the man. */
+const VOICE_GAIN: Record<VoiceKind, number> = { effort: 0.19, pain: 0.26, body: 0.28, down: 0.42 };
 
 /**
  * Mix level for each mp3 override. gen-audio peak-normalizes files to -1 dBFS, so these set
@@ -189,6 +209,60 @@ export class Sound {
     if (this.body) this.body.quiet = m;
     if (m && 'speechSynthesis' in window) speechSynthesis.cancel();
     this.changed();
+  }
+
+  private voiceAt = new Map<FighterId, { last: Partial<Record<VoiceKind, number>>; until: number; now: GainNode | null }>();
+  private preparing = new Map<string, Promise<void>>();
+
+  /** Fetches what is said about and by these fighters. Safe to call again and before sound is unlocked. */
+  async prepare(ids: FighterId[]): Promise<void> {
+    if (!this.ctx) return;
+    const wait: Promise<void>[] = [];
+    for (const id of ids) for (const n of [`voice_${id}`, ...Object.keys(NAME_LINES).map((k) => `announcer_${k}_${id}`)]) {
+      if (!this.preparing.has(n)) this.preparing.set(n, this.fetchFile(n));
+      wait.push(this.preparing.get(n)!);
+    }
+    await Promise.all(wait);
+  }
+
+  private async fetchFile(n: string): Promise<void> {
+    try {
+      const r = await fetch(`${import.meta.env.BASE_URL}audio/${n}.mp3`);
+      if (!r.ok || !(r.headers.get('content-type') ?? '').startsWith('audio')) return;
+      this.files.set(n, await this.ctx!.decodeAudioData(await r.arrayBuffer()));
+    } catch {
+      /* optional: silence instead */
+    }
+  }
+
+  /** A fighter grunts, never over himself and never the same take twice in a row. `strength` 0 to 1. */
+  voice(id: FighterId, kind: VoiceKind, opts: { strength?: number; tired?: number; pan?: number; delay?: number } = {}): void {
+    const buf = this.files.get(`voice_${id}`), takes = VOICES[id]?.[kind];
+    if (!this.ctx || this.muted || !buf || !takes?.length) return;
+    const { strength = 0.5, tired = 0, pan = 0 } = opts, at = Math.max(0, (opts.delay ?? 0) + this.cueDelay), t = this.ctx.currentTime + at;
+    const st = this.voiceAt.get(id) ?? { last: {}, until: 0, now: null };
+    if (t < st.until) {
+      if (kind !== 'down') return;
+      // Going down cuts off whatever he was doing.
+      st.now?.gain.setTargetAtTime(0, t, 0.02);
+    }
+    let i = Math.floor(this.rand() * takes.length);
+    if (i === st.last[kind]) i = (i + 1) % takes.length;
+    // Worn out voices drop and drag.
+    const [from, long] = takes[i], rate = (1 - 0.08 * tired) * (0.97 + this.rand() * 0.06);
+    st.last[kind] = i;
+    st.now = null;
+    st.until = t + long / rate + 0.12;
+    this.voiceAt.set(id, st);
+    const src = this.ctx.createBufferSource(), g = this.ctx.createGain(), p = this.ctx.createStereoPanner();
+    src.buffer = buf;
+    src.playbackRate.value = rate;
+    g.gain.value = VOICE_GAIN[kind] * (0.7 + 0.6 * Math.min(1, strength));
+    p.pan.value = Math.max(-1, Math.min(1, pan));
+    src.connect(g).connect(p).connect(this.body!.room);
+    src.onended = () => p.disconnect();
+    st.now = g;
+    src.start(t, from, long);
   }
 
   private async loadOverrides(): Promise<void> {
@@ -357,7 +431,7 @@ export class Sound {
       return;
     }
     this.speaking = this.speaking.then(() => new Promise<void>((done) => {
-      const u = new SpeechSynthesisUtterance(ANNOUNCER_LINES[key]);
+      const u = new SpeechSynthesisUtterance(lineText(key));
       u.rate = 1.05;
       u.pitch = 0.8;
       u.volume = 1;

@@ -11,7 +11,7 @@ import type { Fighter3D } from '../scene/contracts.ts';
 import { RiggedFighter } from '../scene/fighter.ts';
 import { Sparks } from '../scene/fp.ts';
 import { HEAD_GAIN, Stage } from '../scene/stage.ts';
-import { callRound, commonEvent } from '../ui/announce.ts';
+import { callRound, commonEvent, fighterVoices } from '../ui/announce.ts';
 import { h } from '../ui/dom.ts';
 import { Hud } from '../ui/hud.ts';
 import { wordFor, Words } from '../ui/words.ts';
@@ -70,6 +70,19 @@ export function startSpectator(app: HTMLElement, link: MatchLink, opts: Spectato
     spots[slot].add(f.object);
   };
 
+  let introduced = '';
+  /** Both corners, once both fighters are in the room and somebody is listening. */
+  const introduce = async () => {
+    const [red, blue] = ids;
+    if (opts.demo || !red || !blue || !sound.on || introduced === red + blue) return;
+    introduced = red + blue;
+    await sound.prepare([red, blue]);
+    if (snap && snap.phase !== 'lobby') return;
+    sound.announce(`red_${red}`);
+    setTimeout(() => (!snap || snap.phase === 'lobby') && sound.announce(`blue_${blue}`), 2_700);
+  };
+  if (!opts.demo) sound.onChange(() => void introduce());
+
   if (!opts.demo) {
     app.append(h('div', { class: 'panel watch' },
       h('h2', {}, `Watching ${opts.code ?? ''}`),
@@ -87,6 +100,8 @@ export function startSpectator(app: HTMLElement, link: MatchLink, opts: Spectato
   link.handlers = {
     lobby(ps, spectators) {
       ps.forEach((p, i) => p && void load(i as Slot, p.fighter));
+      void introduce();
+      if (sound.on) void sound.prepare(ids.filter((id) => id !== null));
       const el = app.querySelector('.watch-status');
       if (!el) return;
       const ready = ps.filter((p) => p?.ready).length;
@@ -120,7 +135,10 @@ export function startSpectator(app: HTMLElement, link: MatchLink, opts: Spectato
 
   function onEvent(ev: MatchEvent): void {
     cams.event(ev);
-    if (!opts.demo) commonEvent(ev, hud, names(), stage.scene);
+    if (!opts.demo) {
+      commonEvent(ev, hud, names(), stage.scene, ids);
+      fighterVoices(ev, ids, [conds[0].now.tired, conds[1].now.tired], [-0.25, 0.25]);
+    }
     switch (ev.e) {
       case 'throw': {
         const d = fighters[other(ev.slot)];

@@ -102,6 +102,12 @@ Read this before designing a feature or changing a threshold. Add an entry whene
 - **First use during the fight.** Compiled shaders still cost 40 ms on their first draw, and building the sound took 117 ms at the bell. Rule: draw every effect and every kind of lettering once while loading, and look for frames over 40 ms in a whole recorded round, not at the average.
 - **Measuring the player before they stand still.** The arm solver kept the body size from while they walked up to the camera; the warm-up then took up to 8 seconds longer. Rule: start measuring when the guard is held.
 
+## Voices
+
+- **Trusting a prompt for a voice.** Asked for the grunt of a giant with a deep bass, the generator gave 300 Hz; five of eight fighters were heard as laughing, one said "Hello". Nobody can check a hundred takes by ear at night. Rule: measure pitch and length, let speech recognition say what it hears with real pauses in between, make the bad ones again, and leave out what still fails.
+- **An invented name that sounds like a real one.** The announcer's "Connor Byrne" was understood as a real boxer. Rule: listen back to every name.
+- **Measuring sound at time zero.** An offline render that starts a punch on its first sample came out 15 dB too quiet, and the voices looked far too loud. Rule: start the clock, then play.
+
 ## Fighter models
 
 - **WebP and masks in the alpha channel.** The first glove maps kept the tint mask in alpha down to 0. WebP throws away the colour of fully clear texels, so black palms came back as blocks. Rule: keep a mask in alpha at 0.2 or above and rescale it in the shader.

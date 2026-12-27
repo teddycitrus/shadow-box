@@ -8,7 +8,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ANNOUNCER_LINES } from '../client/src/audio/sound.ts';
+import { ANNOUNCER_LINES, lineText, NAME_LINES, type LineKey } from '../client/src/audio/sound.ts';
+import { FIGHTER_IDS } from '../shared/roster.ts';
 import type { SfxName } from '../client/src/audio/synth.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -41,6 +42,23 @@ const SFX: Record<SfxName | 'crowd', { text: string; seconds: number; loop?: boo
   fanfare: { text: 'Short triumphant brass victory fanfare over a cheering boxing arena crowd', seconds: 4 },
   crowd: { text: 'Steady indoor boxing arena crowd murmur, distant chatter, even level, seamless loop', seconds: 10, loop: true },
 };
+
+/** Names as they have to be written for the voice to say them clearly; Byrne came out as a real boxer's name. */
+const SAY: [string, string][] = [['Connor Byrne', 'Connor... Burn']];
+
+/** Loudness of the shorter lines, such as "Fight!". */
+const LINE_LUFS = -17;
+
+/** Brings a spoken line to the loudness of the others. */
+function even(file: string): void {
+  const probe = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-af', 'loudnorm=print_format=summary', '-f', 'null', '-'], { encoding: 'utf8' });
+  const m = /Input Integrated:\s*(-?[\d.]+)/.exec(probe.stderr ?? '');
+  if (!m) return;
+  // A plain gain; the automatic mode needs more than two seconds to settle.
+  const tmp = `${file}.tmp.mp3`, gain = (LINE_LUFS - Number(m[1])).toFixed(1);
+  const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', file, '-af', `volume=${gain}dB,alimiter=limit=0.9:level=false`, '-ar', '44100', '-c:a', 'libmp3lame', '-q:a', '4', tmp]);
+  if (r.status === 0) renameSync(tmp, file);
+}
 
 /** Peak level that sound effects are normalized to; the game sets the mix in sound.ts. */
 const PEAK_DB = -1;
@@ -110,6 +128,10 @@ async function main(): Promise<void> {
   const sfxOnly = arg('only')?.split(',').map((s) => s.trim()).filter(Boolean);
   if (arg('polish') !== undefined) {
     if (!ffmpeg) throw new Error('--polish needs ffmpeg on PATH');
+    for (const w of Object.keys(NAME_LINES)) for (const id of FIGHTER_IDS) {
+      const name = `announcer_${w}_${id}`, file = join(OUT, `${name}.mp3`);
+      if ((!sfxOnly || sfxOnly.includes(name)) && existsSync(file)) even(file);
+    }
     for (const [name, s] of Object.entries(SFX)) {
       const file = join(OUT, `${name}.mp3`);
       if ((sfxOnly && !sfxOnly.includes(name)) || !existsSync(file)) continue;
@@ -129,7 +151,7 @@ async function main(): Promise<void> {
   const force = arg('force') !== undefined;
   const only = sfxOnly;
 
-  type Job = { name: string; run: () => Promise<Buffer>; sfx?: { loop: boolean } };
+  type Job = { name: string; run: () => Promise<Buffer>; sfx?: { loop: boolean }; even?: boolean };
   const jobs: Job[] = [
     ...Object.entries(SFX).map(([name, s]): Job => ({
       name,
@@ -140,9 +162,10 @@ async function main(): Promise<void> {
       name,
       run: () => post(`${API}/music`, key, { prompt: m.prompt, music_length_ms: m.ms }),
     })),
-    ...Object.entries(ANNOUNCER_LINES).map(([k, text]): Job => ({
+    ...[...(Object.keys(ANNOUNCER_LINES) as LineKey[]), ...Object.keys(NAME_LINES).flatMap((w) => FIGHTER_IDS.map((id) => `${w}_${id}` as LineKey))].map((k): Job => ({
       name: `announcer_${k}`,
-      run: () => post(`${API}/text-to-speech/${encodeURIComponent(voice)}`, key, { text, model_id: 'eleven_multilingual_v2' }),
+      run: () => post(`${API}/text-to-speech/${encodeURIComponent(voice)}`, key, { text: SAY.reduce((t, [a, b]) => t.replace(a, b), lineText(k)), model_id: 'eleven_multilingual_v2' }),
+      even: true,
     })),
   ];
 
@@ -160,6 +183,7 @@ async function main(): Promise<void> {
     try {
       writeFileSync(file, await job.run());
       if (job.sfx && ffmpeg) polish(file, job.sfx.loop);
+      if (job.even && ffmpeg) even(file);
       made++;
       console.log(`wrote ${job.name}.mp3`);
     } catch (err) {
