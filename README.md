@@ -209,7 +209,7 @@ flowchart LR
 
 1. **Frames** go from the camera to a worker without passing through the page. The newest frame wins; a frame that arrives while the model is busy replaces the one waiting.
 2. **MoveNet** finds 17 joints in about 13 ms on two CPU threads, so tracking never waits for the graphics card and drawing never waits for tracking.
-3. **The stroke detector** (`strike.ts`) cuts every hand's path into strokes at the points where it rests or turns. A stroke that goes out at least 0.45 shoulder widths and reaches 6 shoulder widths per second is a strike. Strokes that bring the hand home, drop it, or move both hands together are not.
+3. **The stroke detector** (`strike.ts`) cuts every hand's path into strokes at the points where it rests or turns. A stroke that goes out at least 0.45 shoulder widths and reaches 6 shoulder widths per second is a strike. Strokes that bring the hand home, drop it, lift it back into the player's own guard, or move both hands together are not.
 4. **The strike network** (`strike-net.ts`) looks at the picture itself. A fist coming straight at the lens hardly moves on screen, it grows; joints alone miss that. It is a small convolutional network over five 48 x 48 crops from the last 170 ms plus the joints, run in plain JavaScript.
 5. **Naming** (`names.ts`) waits 80 ms for the fist to show where it is going. Three tiny networks and a few limits on the path vote on 60 numbers that describe the punch, half of them in metres rather than on screen, because up close perspective slides a straight punch sideways across the picture. A strike always gets a name; nothing can turn it down.
 6. **The head** is the average of nose and ears. Its offset is sent as it is, with no threshold in between, so a dodge counts as fast as the camera sees it.
@@ -256,16 +256,17 @@ Measured on recordings of eight people: the owner's sessions and drills, and pub
 
 | What | Score |
 | --- | --- |
-| Punches of strangers, joints and network together | 114 of 130 found, 36 false strikes a minute |
+| The owner's latest rounds, as played, 62 s | 37 of 37 clear punches found, 7 false strikes a minute |
+| Punches of strangers, joints and network together | 114 of 130 found, 35 false strikes a minute |
 | The owner's fights | 59 of 60 found, 4 false strikes a minute |
-| The owner's drills | 38 of 39 found, 4 false strikes a minute |
-| People who wave, talk or weave and never punch | 19 false strikes a minute |
+| The owner's drills | 38 of 39 found, 3 false strikes a minute |
+| People who wave, talk or weave and never punch | 16 false strikes a minute |
 | Ducks and slips of strangers | 16 of 16 seen, 66 ms after they begin (median) |
 | Time of detection | 120 ms before the arm is fully out (median) |
 | Straight, hook or uppercut, as named during play | 124 of 164 (strangers 81 of 112, owner 43 of 52) |
 | Head or body, from the fist alone (one person, eight clips) | 29 of 31 |
 
-Every person (for names: every clip) was held out of the training of the network that judged them. The path limits that vote on names were fitted on the owner's drills. That was one network; the game averages three, trained on all recordings, which have not been scored on held-out people. False strikes on strangers are mostly the same hand winding up or coming back.
+Every person (for names: every clip) was held out of the training of the network that judged them. The path limits that vote on names were fitted on the owner's drills. That was one network; the game averages three, trained on all recordings, which have not been scored on held-out people. The latest rounds were labelled by hand from the path of the arms, before looking at any detection; movements that could be either count as neither. False strikes on strangers are mostly the same hand winding up or coming back.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

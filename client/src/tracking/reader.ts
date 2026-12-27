@@ -90,9 +90,11 @@ export class BodyReader {
 
   update(f: BodyFrame): Read {
     const c = this.cfg;
-    const strikes = this.strikes.update(f);
+    const seen = headOf(f), g = this.stance.guard, w = this.strikes.scale;
+    const spot = (h: Hand): P2 => ({ x: seen.x + g[h].x * w, y: seen.y - g[h].y * w });
+    const strikes = this.strikes.update(f, { left: spot('left'), right: spot('right') });
     const sw = this.strikes.scale;
-    const h = this.steady(headOf(f), f.t, sw);
+    const h = this.steady(seen, f.t, sw);
     const dt = Math.max(0, f.t - (this.head?.t ?? f.t));
     this.head = { ...h, t: f.t };
     const k = (ms: number) => 1 - Math.exp(-dt / ms);

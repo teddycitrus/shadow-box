@@ -1,7 +1,9 @@
+import { LIVE_LABELS } from '../scripts/play-gt.ts';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { BodyFrame } from '../client/src/tracking/keypoints.ts';
 import { StrikeDetector } from '../client/src/tracking/strike.ts';
-import { BodyReader, measureStance } from '../client/src/tracking/reader.ts';
+import { BodyReader, measureStance, type Stance2D } from '../client/src/tracking/reader.ts';
 import { RULES } from '../shared/rules.ts';
 import { recorded, type Clip } from '../scripts/strike-data.ts';
 import { replay, score } from '../scripts/eval-strikes.ts';
@@ -106,5 +108,63 @@ describe('recorded player', () => {
     const r = total(clips.filter((c) => c.group === 'play'));
     expect(r.hit / r.n).toBeGreaterThan(0.95);
     expect(r.extra).toBeLessThanOrEqual(4);
+  });
+});
+
+describe('rounds played with the whole detector', () => {
+  const path = (file: string) => `tests/fixtures/sessions/${file}`;
+  // Recordings of a person stay out of the repository; this runs where they exist.
+  it.skipIf(!LIVE_LABELS.every((l) => existsSync(path(l.file))))('finds every clear punch, early, and few that are none', () => {
+    let missed = 0, extra = 0, seconds = 0;
+    const early: number[] = [];
+    for (const l of LIVE_LABELS) {
+      const s = JSON.parse(readFileSync(path(l.file), 'utf8')) as { frames: BodyFrame[]; marks: { kind: string; data: Stance2D }[] };
+      const r = new BodyReader(s.marks.find((m) => m.kind === 'calibrated')!.data), t0 = s.frames[0].t;
+      const seen = s.frames.flatMap((f) => r.update(f).strikes).map((k) => ({ hand: k.hand, t: (k.t - t0) / 1000, used: false }));
+      for (const [hand, t] of l.punches) {
+        const near = seen.filter((k) => !k.used && k.hand === hand && k.t > t - 0.35 && k.t < t + 0.2).sort((a, b) => Math.abs(a.t - t) - Math.abs(b.t - t))[0];
+        if (!near) missed++;
+        else {
+          near.used = true;
+          early.push((t - near.t) * 1000);
+        }
+      }
+      extra += seen.filter((k) => !k.used && k.t >= l.from && k.t <= l.to && !l.unclear.some(([hand, t]) => hand === k.hand && Math.abs(k.t - t) < 0.35)).length;
+      seconds += l.to - l.from;
+    }
+    expect(missed).toBe(0);
+    // 16 before the detector knew where the guard is.
+    expect(extra / (seconds / 60)).toBeLessThan(8);
+    expect(early.sort((a, b) => a - b)[early.length >> 1]).toBeGreaterThan(90);
+  });
+});
+
+describe('a hand on its way to the guard', () => {
+  const guard = { left: { x: 0.4, y: -0.3 }, right: { x: -0.4, y: -0.3 } };
+  /** One hand moves from low to a point relative to the head, in 150 ms; the other stays in guard. */
+  const lift = (to: { x: number; y: number }, net?: number) => {
+    const r = new BodyReader({ sw: SW, head: { x: 0.67, y: 0.3 }, guard });
+    let n = 0;
+    for (let t = 0; t < 1500; t += 33) {
+      const k = Math.min(1, Math.max(0, (t - 800) / 150)), f = frame(t);
+      const h = { x: (f.p.nose.x + f.p.lEar.x + f.p.rEar.x) / 3, y: (f.p.nose.y + f.p.lEar.y + f.p.rEar.y) / 3 };
+      const at = (x: number, y: number) => ({ x: h.x + x * SW, y: h.y - y * SW, c: 0.9 });
+      f.p.lWrist = at(0.4, -0.3);
+      f.p.rWrist = at(-0.7 + (to.x + 0.7) * k, -1.7 + (to.y + 1.7) * k);
+      if (net !== undefined) {
+        const say = (p: number) => ({ p, straight: 1, hook: 0, uppercut: 0 });
+        f.net = { left: say(0.02), right: say(k > 0 && k < 1 ? net : 0.02) };
+      }
+      n += r.update(f).strikes.filter((s) => s.hand === 'right').length;
+    }
+    return n;
+  };
+  it('is not a punch', () => {
+    expect(lift(guard.right)).toBe(0);
+    expect(lift(guard.right, 0.35)).toBe(0);
+  });
+  it('is one when it goes on past the guard, or when the picture is clear', () => {
+    expect(lift({ x: -0.25, y: 0.6 })).toBe(1);
+    expect(lift(guard.right, 0.6)).toBe(1);
   });
 });

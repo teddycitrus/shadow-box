@@ -52,3 +52,34 @@ export const PLAY_LABELS: PlayLabels[] = [
     ],
   },
 ];
+
+/**
+ * Stretches of rounds played with today's tracker, whose recordings hold the network's live readings.
+ * Labelled from the path of the arms alone, before looking at any detection.
+ */
+export const LIVE_LABELS: PlayLabels[] = [
+  {
+    file: 'session-play-2026-12-27T06-36-47-384Z.json',
+    from: 22.3,
+    to: 52.3,
+    punches: [
+      ['right', 22.75], ['right', 23.42], ['right', 26.85], ['left', 29.15], ['right', 30.08], ['right', 31.05], ['right', 32.3], ['left', 33.52],
+      ['right', 34.5], ['right', 35.6], ['right', 36.62], ['right', 37.85], ['left', 39.18], ['right', 40.65], ['right', 41.72], ['right', 43.15],
+      ['right', 44.12], ['right', 45.27], ['right', 48.25], ['left', 49.5], ['right', 50.35],
+    ],
+    unclear: [['left', 24.75], ['left', 30.7], ['left', 34.5], ['left', 35.75], ['left', 41.6], ['left', 44.85], ['right', 48.5], ['left', 51.2]],
+  },
+  {
+    file: 'session-play-2026-12-27T07-07-55-001Z.json',
+    from: 22.4,
+    to: 55,
+    punches: [
+      ['right', 24], ['left', 24.5], ['right', 25.2], ['right', 26.03], ['right', 27.9], ['left', 28.55], ['right', 29.12], ['left', 29.92],
+      ['right', 32.78], ['right', 35.53], ['right', 36.48], ['right', 47.27], ['right', 48.17], ['right', 49.5], ['right', 51.95], ['right', 53.55],
+    ],
+    unclear: [
+      ['right', 22.1], ['left', 26.15], ['left', 26.5], ['right', 26.78], ['left', 29.2], ['right', 37.15], ['left', 37.75], ['right', 41.35],
+      ['left', 48.4], ['left', 49.5], ['left', 50.6], ['right', 52.7], ['left', 54.1],
+    ],
+  },
+];

@@ -16,6 +16,15 @@ export const STRIKE = {
   returnCos: 0.6 as number,
   returnFrom: 0.35 as number,
   returnPast: 0.4 as number,
+  /**
+   * A hand that rested low and goes up to its own guard is not a punch. Toward the guard (cosine
+   * guardCos) from at least guardFrom away a stroke counts only once it is guardPast beyond it, or
+   * when the network is at least guardNet in favour.
+   */
+  guardCos: 0.8 as number,
+  guardFrom: 0.3 as number,
+  guardPast: 0.15 as number,
+  guardNet: 0.45 as number,
   /** Mostly downward strokes are wind-ups or dropped hands. */
   dropCos: 0.75 as number,
   /** Punches go toward the midline, up or at the camera; a stroke this much outward (cosine) is a hand swinging home. */
@@ -93,6 +102,7 @@ export class StrikeDetector {
   private neck: P2 | null = null;
   private sw: number;
   private lastT = -Infinity;
+  private guard: Record<Hand, P2> | null = null;
 
   constructor(sw: number, private cfg: typeof STRIKE = STRIKE) {
     this.sw = sw;
@@ -107,8 +117,10 @@ export class StrikeDetector {
     return this.hands[hand].home;
   }
 
-  update(f: BodyFrame): Strike[] {
+  /** `guard` is where each hand is held in guard on this frame, in image units, when that is known. */
+  update(f: BodyFrame, guard: Record<Hand, P2> | null = null): Strike[] {
     const c = this.cfg;
+    this.guard = guard;
     const ls = f.p.lShoulder, rs = f.p.rShoulder;
     const dt = f.t - this.lastT;
     const nx = (ls.x + rs.x) / 2, ny = (ls.y + rs.y) / 2;
@@ -208,6 +220,12 @@ export class StrikeDetector {
     const hx = h.home.x - from.x, hy = h.home.y - from.y;
     const away = Math.hypot(hx, hy);
     if (away > c.returnFrom && (dx * hx + dy * hy) / (d * away) > c.returnCos && (dx * hx + dy * hy) / away < away + c.returnPast) return null;
+    const g = this.guard?.[hand];
+    if (g) {
+      const gx = ((hand === 'left' ? -1 : 1) * (g.x - this.neck!.x)) / this.sw - from.x, gy = -(g.y - this.neck!.y) / this.sw - from.y;
+      const far = Math.hypot(gx, gy);
+      if (far > c.guardFrom && (dx * gx + dy * gy) / (d * far) > c.guardCos && d < far + c.guardPast && Math.max(0, ...h.net) < c.guardNet) return null;
+    }
     if (-dy / d > c.dropCos || -dx / d > c.outCos) return null;
     const prev = h.buf.at(-2)!;
     const step = Math.hypot(s.x - prev.x, s.y - prev.y) / ((s.t - prev.t) / 1000);
