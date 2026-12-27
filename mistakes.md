@@ -109,6 +109,9 @@ Read this before designing a feature or changing a threshold. Add an entry whene
 - **A fake that is not broken enough.** The first check of a dead line still let new connections through and passed without testing anything. Rule: see the check fail, or see the thing it checks for on screen, before believing it.
 - **Help text that outlives the feature.** How to play explained the target marker for hours after it was gone. Rule: removing a feature includes searching for its name in every text the player can read.
 
+- **Assuming a dodge is possible because the rules allow it.** Online the defender heard of a punch only once it had a name, 210 ms before the impact. With the rules, the owner's recorded dodges, a reaction of 220 ms and 40 ms of internet, 1 in 100 worked. Warning at the first sign gives 320 ms and still only 3 to 8 in 100; 100 ms more flight would give about half, at the price of every punch counting 100 ms later. That is a choice for the players, not made yet. Rule: before promising a reaction, add up what a person needs (220 ms to react, 70 to 150 to move) and what the game gives.
+- **Holding back sound for the sake of the audience.** Sounds waited 180 ms so that several screens in one room matched, and both players heard every hit that long after they saw it. Rule: the players come first; delay the watchers, picture and sound together.
+
 ## Voices
 
 - **Trusting a prompt for a voice.** Asked for the grunt of a giant with a deep bass, the generator gave 300 Hz; five of eight fighters were heard as laughing, one said "Hello". Nobody can check a hundred takes by ear at night. Rule: measure pitch and length, let speech recognition say what it hears with real pauses in between, make the bad ones again, and leave out what still fails.

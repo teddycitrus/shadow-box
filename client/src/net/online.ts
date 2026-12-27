@@ -1,11 +1,14 @@
 import type { FighterId } from '../../../shared/roster.ts';
-import type { Body, ClientMsg, Punch, ServerMsg, Slot, Stance, WireBody } from '../../../shared/types.ts';
+import type { Body, ClientMsg, Hand, Punch, PunchType, ServerMsg, Slot, Stance, WireBody } from '../../../shared/types.ts';
 import { decodeBody, decodeSnapshot, encodeBody } from '../../../shared/wire.ts';
 import { sound } from '../audio/sound.ts';
 import { noopHandlers, type MatchLink } from './link.ts';
 
-/** Shared audio latency budget: covers network jitter so all viewers hear a cue together. */
-const AUDIO_SYNC_MS = 180;
+/**
+ * Spectators see and hear everything this long after the server sent it, whatever their connection,
+ * so several screens in one room stay together. Players get it at once: a hit has to feel like one.
+ */
+const WATCH_DELAY_MS = 180;
 
 export type Connect = { create: true } | { join: string } | { watch: string };
 
@@ -64,7 +67,14 @@ export class OnlineLink implements MatchLink {
       }
       for (let i = 0; i < 5; i++) setTimeout(() => this.ping(), i * 120);
     };
-    ws.onmessage = (e) => this.ws === ws && this.receive(JSON.parse(e.data as string) as ServerMsg);
+    ws.onmessage = (e) => {
+      if (this.ws !== ws) return;
+      const m = JSON.parse(e.data as string) as ServerMsg;
+      const hold = 'watch' in this.mode && m.t !== 'pong' ? WATCH_DELAY_MS - Math.min(WATCH_DELAY_MS, this.bestRtt / 2) : 0;
+      // The best round trip only ever gets shorter, so no message overtakes another.
+      if (hold > 0) setTimeout(() => this.receive(m), hold);
+      else this.receive(m);
+    };
     ws.onclose = () => this.lost(ws);
   }
 
@@ -110,6 +120,9 @@ export class OnlineLink implements MatchLink {
       case 'body':
         this.handlers.body(m.slot, decodeBody(m.b));
         break;
+      case 'launch':
+        this.handlers.windup(m.slot, { type: m.type, hand: m.hand, target: 'head' }, m.ms, true);
+        break;
       case 'state': {
         const s = decodeSnapshot(m.s);
         // The fight has begun: being ready is used up, and must not be repeated after a reconnect.
@@ -117,13 +130,10 @@ export class OnlineLink implements MatchLink {
         this.handlers.state(s, m.r ?? null);
         break;
       }
-      case 'event': {
-        // Every client schedules the event's sounds for the same server moment (event time plus a
-        // small shared latency budget), with the same seeded random choices.
-        const wait = m.at === undefined ? 0 : Math.min(600, Math.max(0, m.at + AUDIO_SYNC_MS - this.serverTime(performance.now())));
-        sound.cue(wait / 1000, m.id, () => this.handlers.event(m.ev));
+      case 'event':
+        // The same random choices for everybody, so all screens in a room make the same sounds.
+        sound.cue(0, m.id, () => this.handlers.event(m.ev));
         break;
-      }
     }
   }
 
@@ -141,6 +151,10 @@ export class OnlineLink implements MatchLink {
     }
     this.unanswered ??= now;
     this.send({ t: 'ping', c: Math.round(performance.now() * 10) / 10 });
+  }
+
+  launch(type: PunchType, hand: Hand, at: number): void {
+    this.send({ t: 'launch', type, hand, at: Math.round(this.serverTime(at)) });
   }
 
   punch(punch: Punch, at: number): void {

@@ -5,7 +5,7 @@ import { ROSTER, type FighterId } from '../../../shared/roster.ts';
 import { RULES, punchKind } from '../../../shared/rules.ts';
 import { NEUTRAL, other, type Body, type Hand, type LandEvent, type MatchEvent, type MatchSnapshot, type Punch, type PunchType, type Slot, type Target } from '../../../shared/types.ts';
 import { sound } from '../audio/sound.ts';
-import type { MatchLink } from '../net/link.ts';
+import { GUESS_WINDUP_MS, type MatchLink } from '../net/link.ts';
 import { LEVELS, type Level } from '../practice/styles.ts';
 import type { ArenaId } from '../scene/arena.ts';
 import { ConditionTracker } from '../scene/condition.ts';
@@ -201,6 +201,7 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
     const down = snap?.fighters[mySlot].status === 'down';
     link.body(down && !t.handsUp ? { ...t.body, guard: 'none' } : t.body, t.t);
     for (const l of t.launched) {
+      if (fighting()) link.launch(l.type, l.hand, l.at);
       if (!foe) continue;
       if (!l.fist || !find(l.fist, 'jab', l.hand)) spot.copy(centre(l.target));
       glued[l.hand] = null;
@@ -257,10 +258,11 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
       foe?.setDefense(defenseOf(b));
       foe?.setLean(b.x, b.y);
     },
-    windup(slot, punch, ms) {
+    windup(slot, punch, ms, guess) {
       if (slot === mySlot) return;
-      foe?.windup(punch, ms);
-      cue.show(punch, ms, performance.now());
+      foe?.windup(punch, guess ? GUESS_WINDUP_MS : ms);
+      if (guess) cue.hint(punch.hand, ms, performance.now());
+      else cue.show(punch, ms, performance.now());
     },
     cancel(slot) {
       if (slot !== mySlot) cue.hide();

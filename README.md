@@ -176,12 +176,14 @@ sequenceDiagram
   PW->>BR: joints and strike readings
   BR->>AV: both arms, on every frame
   BR->>AV: strike seen, still on its way out
+  AV->>M: launch, with a first guess at the name
+  M-->>DV: launch, that side of the screen lights up
   Note over BR: 80 ms later: a name, and where the fist went
   BR->>AV: punch and fist
   Note over AV: what does the fist go at,<br/>as the opponent looks right now?
   AV->>M: punch, when it was seen, how far off the head<br/>it went, how it was swung
   M-->>AV: throw, lands in 300 to 330 ms
-  M-->>DV: throw, glove flies at where the head is
+  M-->>DV: throw, arrows show how to dodge it
   DV->>M: head positions, 30 times a second
   Note over M: at the impact plus 110 ms, compare the head<br/>with where the punch was aimed
   M-->>AV: land: hit, blocked, ducked or slipped
@@ -239,6 +241,7 @@ Bots are judged by what was on the player's screen when the punch was thrown. Th
 Hard limits:
 
 - A punch takes 130 (jab) to 160 ms (hook, uppercut) from being seen to its impact, 170 ms more between two camera players.
+- The other player is warned the moment a hand leaves, about 320 ms before the impact, less the delay of the connection. The dodge arrows follow once the punch has its name, about 100 ms later.
 - Punch timestamps older than 400 ms are clamped to 400 ms, future ones to now.
 - WebSocket messages are capped at 64 KB. State goes out only when it changes (at most 10 Hz, with a 1 s heartbeat) and right after any event.
 - A disconnect mid-match pauses it for up to 60 s, then forfeits. A player whose line goes dead without hanging up counts as disconnected after 8 s of silence (clients ping every 3 s), and both sides are told. Rooms with nobody connected are dropped after 10 minutes.
@@ -439,7 +442,7 @@ Effects, crowd, announcer and music are files in `client/public/audio/`; anythin
 * **The body** (`body.ts`): panting follows stamina, a heartbeat follows health and drives the pulse at the edge of the picture, and a heavy head shot rings the ears while the whole mix goes dull and comes back.
 * **The fighters** each have a voice of their own: effort on their punches, pain, the air going out on a body shot. The announcer calls both corners and the winner by name. `npm run gen:voices` and `npm run gen:audio` made them with ElevenLabs (key in `.env`, `ffmpeg` on the path); the first measures pitch and length and has speech recognition check that every take sounds like a boxer.
 * **The room** reacts through `ui/announce.ts`: crowd swells, stamps with the referee's count, and ducks under big moments.
-* Online, every client plays an event's sounds at the same server moment with the same random choices.
+* Online, players hear a hit the moment they see it. Spectators get picture and sound together, 180 ms after the server sent them on any connection, so several screens in one room stay together. Everybody makes the same random choices.
 
 Optionally, `npm run gen:audio` generates announcer lines and effects with the ElevenLabs API. Put `ELEVENLABS_API_KEY=...` in `.env` (see `.env.example`). It is never needed to play.
 

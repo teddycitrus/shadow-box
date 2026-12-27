@@ -146,6 +146,13 @@ export class Namer {
   private frames: BodyFrame[] = [];
   private arms: Record<Hand, ArmAt>[] = [];
   private open: Strike[] = [];
+  private sw = 1;
+
+  /** What a strike looks like up to now. On the frame that shows it, that is the final name for four in five. */
+  guess(s: Strike): Kind {
+    const from = Math.max(0, this.frames.findIndex((x) => x.t >= s.startT));
+    return kindOf(describe(this.frames, this.arms, from, this.frames.length - 1, s.hand, this.sw));
+  }
 
   update(f: BodyFrame, arms: Record<Hand, ArmAt>, fresh: Strike[], sw: number): { strike: Strike; kind: Kind }[] {
     this.frames.push(f);
@@ -155,11 +162,11 @@ export class Namer {
       this.arms.shift();
     }
     this.open.push(...fresh);
+    this.sw = sw;
     const out: { strike: Strike; kind: Kind }[] = [];
     this.open = this.open.filter((s) => {
       if (f.t - s.t < NAME_MS) return true;
-      const from = Math.max(0, this.frames.findIndex((x) => x.t >= s.startT));
-      out.push({ strike: s, kind: kindOf(describe(this.frames, this.arms, from, this.frames.length - 1, s.hand, sw)) });
+      out.push({ strike: s, kind: this.guess(s) });
       return false;
     });
     return out;

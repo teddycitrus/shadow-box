@@ -135,6 +135,26 @@ describe('room', () => {
     expect(room.join(conn(), token)).toBe(0);
   });
 
+  it('warns the other side of a punch the moment it starts, and only in a fight', () => {
+    const { room, a, b, ready, clock } = setup();
+    const launch = { t: 'launch', type: 'cross', hand: 'right' } as const;
+    room.handle(a, 0, { ...launch, at: 0 });
+    room.handle(a, 0, ready);
+    room.handle(b, 1, ready);
+    expect(b.msgs.some((m) => m.t === 'launch')).toBe(false);
+    clock.advance(RULES.countdownMs + 10);
+    room.tick();
+    clock.advance(1000);
+    const now = RULES.countdownMs + 1010;
+    room.handle(a, 0, { ...launch, at: now - 30 });
+    expect(b.msgs.at(-1)).toEqual({ t: 'launch', slot: 0, type: 'cross', hand: 'right', ms: RULES.travelMs.cross + RULES.duelTravelMs - 30 });
+    expect(a.msgs.some((m) => m.t === 'launch')).toBe(false);
+    // A warning is not a punch: it costs nothing and never lands.
+    expect(room.match!.snapshot().fighters[0].stamina).toBe(100);
+    room.handle(a, 0, { ...launch, type: 'headbutt', at: now } as never);
+    expect(b.msgs.filter((m) => m.t === 'launch')).toHaveLength(1);
+  });
+
   it('pauses when a player falls silent without hanging up, and lets them back in', () => {
     const { room, a, b, ready, clock } = setup();
     room.handle(a, 0, ready);

@@ -25,6 +25,9 @@ export class PracticeLink implements MatchLink {
     this.bot.onCancel = () => this.handlers.cancel(1);
   }
 
+  /** Bots judge a punch when it is thrown. */
+  launch(): void {}
+
   punch(p: Punch, at: number): void {
     this.match.punch(0, p, at, performance.now());
     this.flush();
@@ -93,6 +96,7 @@ export class DemoLink implements MatchLink {
     this.onPair(...this.pair);
   }
 
+  launch(): void {}
   punch(): void {}
   body(): void {}
   ready(): void {}

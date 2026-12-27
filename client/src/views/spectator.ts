@@ -4,7 +4,7 @@ import { ROSTER, type FighterId } from '../../../shared/roster.ts';
 import { RULES, punchKind } from '../../../shared/rules.ts';
 import { other, type LandEvent, type MatchEvent, type MatchSnapshot, type Slot } from '../../../shared/types.ts';
 import { sound } from '../audio/sound.ts';
-import type { MatchLink } from '../net/link.ts';
+import { GUESS_WINDUP_MS, type MatchLink } from '../net/link.ts';
 import type { ArenaId } from '../scene/arena.ts';
 import { ConditionTracker } from '../scene/condition.ts';
 import type { Fighter3D } from '../scene/contracts.ts';
@@ -126,8 +126,8 @@ export function startSpectator(app: HTMLElement, link: MatchLink, opts: Spectato
       fighters[slot]?.setDefense(defenseOf(b));
       fighters[slot]?.setLean(b.x, b.y);
     },
-    windup(slot, punch, ms) {
-      fighters[slot]?.windup(punch, ms);
+    windup(slot, punch, ms, guess) {
+      fighters[slot]?.windup(punch, guess ? GUESS_WINDUP_MS : ms);
     },
     cancel() {},
     event: onEvent,

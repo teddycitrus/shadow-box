@@ -132,6 +132,8 @@ export type ClientMsg =
   | { t: 'watch'; code: string }
   | { t: 'ping'; c: number }
   | { t: 'ready'; ready: boolean; calibrated: boolean; stance: Stance; fighter: FighterId }
+  /** A hand has left for a punch that has no certain name yet: a warning for the other side, nothing more. */
+  | { t: 'launch'; type: PunchType; hand: Hand; at: number }
   | { t: 'punch'; punch: Punch; at: number }
   /** `b` is a Body packed by encodeBody (shared/wire.ts). */
   | { t: 'body'; b: WireBody; at: number };
@@ -144,6 +146,8 @@ export type ServerMsg =
   | { t: 'pong'; c: number; s: number }
   | { t: 'lobby'; players: [LobbyPlayer | null, LobbyPlayer | null]; spectators: number }
   | { t: 'body'; slot: Slot; b: WireBody }
+  /** The punch `type` is a guess; it arrives in about `ms`. */
+  | { t: 'launch'; slot: Slot; type: PunchType; hand: Hand; ms: number }
   /** `s` is packed by encodeSnapshot (shared/wire.ts); `r` is the rejoin countdown in ms while paused. */
   | { t: 'state'; s: WireSnapshot; r?: number }
   /** `at` is the server time of the event and `id` a sequence number, so every client can play the same audio cue at the same moment. */

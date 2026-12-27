@@ -26,6 +26,10 @@ export interface Thrown {
 /** A hand that just left for a punch, before it has a name. */
 export interface Launched {
   hand: Hand;
+  /** A first guess; the certain name follows with the punch. */
+  type: PunchType;
+  /** Capture time of the frame that showed it. */
+  at: number;
   /** Travel so far in shoulder widths, toward the midline and up, and the speed in shoulder widths per second. */
   dx: number;
   dy: number;
@@ -180,8 +184,11 @@ export class CameraInput implements InputSource {
     const arms = this.watch.update(f.t, at, this.solver.reach, r.strikes);
     // A hand that is not out is home, and the gloves on screen are up: so is the guard.
     const guard = !this.watch.home(f.t) ? 'none' : r.crouched ? 'full' : 'high';
-    const launched = r.strikes.map((s): Launched => ({ hand: s.hand, dx: s.dx, dy: s.dy, speed: s.speed, fist: this.solver.peek(s.hand, s.startT), target: 'head' }));
-    const punches = this.namer.update(f, at, r.strikes, this.reader.strikes.scale).map(({ strike, kind }): Thrown => ({
+    const named = this.namer.update(f, at, r.strikes, this.reader.strikes.scale);
+    const launched = r.strikes.map((s): Launched => ({
+      hand: s.hand, type: punchType(this.namer.guess(s), s.hand, this.stance), at: s.t, dx: s.dx, dy: s.dy, speed: s.speed, fist: this.solver.peek(s.hand, s.startT), target: 'head',
+    }));
+    const punches = named.map(({ strike, kind }): Thrown => ({
       type: punchType(kind, strike.hand, this.stance), hand: strike.hand, target: 'head', at: strike.t, speed: strike.speed,
       fist: this.solver.fist(strike.hand, strike.startT), swing: [strike.dx, strike.dy],
     }));
@@ -283,7 +290,7 @@ export class KeyInput implements InputSource {
       t: now, body: { x: this.x, y: this.y, guard: !home ? 'none' : this.low ? 'full' : 'high' }, handsUp: h.has('Space'),
       launched: punches.map(({ type, hand, speed, target }): Launched => {
         const [dx, dy] = KEY_SWING[type.replace(/^(left|right)/, '')] ?? KEY_SWING.straight;
-        return { hand, dx: dx + some(), dy: dy + some(), speed, fist: null, target };
+        return { hand, type, at: now, dx: dx + some(), dy: dy + some(), speed, fist: null, target };
       }),
       punches, arms: { left: AT_HOME, right: AT_HOME },
     });

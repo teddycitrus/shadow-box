@@ -1,5 +1,5 @@
 import { Match } from '../shared/match.ts';
-import { RULES } from '../shared/rules.ts';
+import { RULES, punchKind } from '../shared/rules.ts';
 import { FIGHTER_IDS, type FighterId } from '../shared/roster.ts';
 import { decodeBody, decodeOff, decodeSwing, encodeBody, encodeSnapshot, snapshotKey } from '../shared/wire.ts';
 import {
@@ -154,6 +154,13 @@ export class Room {
         p.body = encodeBody(body);
         this.match?.setBody(slot, body, Number(m.at) || now, now);
         this.broadcast({ t: 'body', slot, b: p.body }, conn);
+        break;
+      }
+      case 'launch': {
+        if (!PUNCHES.has(m.type) || !this.match?.canPunch(slot)) return;
+        const at = Math.max(now - RULES.maxPunchAgeMs, Math.min(Number(m.at) || now, now));
+        const ms = Math.max(0, Math.round(at + RULES.travelMs[punchKind(m.type)] + RULES.duelTravelMs - now));
+        this.broadcast({ t: 'launch', slot, type: m.type, hand: m.hand === 'left' ? 'left' : 'right', ms }, conn);
         break;
       }
       case 'punch':

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { isStraight, punchKind } from '../../../shared/rules.ts';
-import type { LandEvent, Punch } from '../../../shared/types.ts';
+import type { Hand, LandEvent, Punch } from '../../../shared/types.ts';
 import { h } from './dom.ts';
 
 const v = new THREE.Vector3();
@@ -53,16 +53,24 @@ const DODGE: Record<'straight' | 'hook' | 'uppercut', string> = { straight: 'sid
 export class Cue {
   private glow = h('i', { class: 'cue-glow' });
   readonly root = h('div', { class: 'cue', 'aria-hidden': 'true' }, this.glow, h('i', { class: 'arrow left' }), h('i', { class: 'arrow right' }), h('i', { class: 'arrow down' }), h('i', { class: 'shield' }));
-  private at: { from: number; to: number; lock: number } | null = null;
+  /** `base` is how bright the glow starts. */
+  private at: { from: number; to: number; lock: number; base: number } | null = null;
 
   constructor(private lockMs: number, private arrows: boolean) {}
+
+  /** A person's punch in its first moments: which side it comes from is certain, how to dodge it not yet. */
+  hint(hand: Hand, ms: number, now: number): void {
+    this.root.className = `cue on from-${hand === 'right' ? 'left' : 'right'}`;
+    this.at = { from: now, to: now + ms, lock: Infinity, base: 0.5 };
+  }
 
   show(p: Punch, ms: number, now: number): void {
     const kind = isStraight(p.type) ? 'straight' : (punchKind(p.type) as 'hook' | 'uppercut');
     const ways = p.target === 'body' ? (kind === 'hook' ? 'shell' : 'side') : DODGE[kind];
     // Their right hand comes from the left of the player's screen.
     this.root.className = `cue on ${kind} ${p.target} from-${p.hand === 'right' ? 'left' : 'right'} ${this.arrows ? ways : ''}`;
-    this.at = { from: now, to: now + ms, lock: now + ms - this.lockMs };
+    const hinted = this.at?.lock === Infinity ? this.at : null;
+    this.at = { from: hinted?.from ?? now, to: now + ms, lock: now + ms - this.lockMs, base: hinted?.base ?? 0.15 };
   }
 
   hide(): void {
@@ -76,7 +84,7 @@ export class Cue {
     if (!a) return;
     if (now > a.to + 60) return this.hide();
     const k = Math.min(1, Math.max(0, (now - a.from) / (a.to - a.from)));
-    this.glow.style.opacity = (0.15 + 0.7 * k * k).toFixed(3);
+    this.glow.style.opacity = (a.base + (0.85 - a.base) * k * k).toFixed(3);
     this.root.classList.toggle('now', now >= a.lock);
   }
 }
