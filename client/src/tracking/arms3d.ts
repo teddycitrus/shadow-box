@@ -30,6 +30,8 @@ const KEEP = 9;
 const SAME_LEVEL = 0.12;
 /** The warm-up punches have to end within this of their middle one; reaching for the laptop is not a punch at a face. */
 const AGREE = 0.12;
+/** Punches after which the warm-up ends anyway, with the best of what was seen: nobody may be stuck in it. */
+const ENOUGH = 7;
 /** How far in front of the eyes the wrists are in guard and at full reach, until they have been measured. */
 const REACH = { rest: 0.22, full: 0.46 };
 
@@ -74,6 +76,9 @@ export class ArmSolver {
   private rises: number[] = [];
   private fulls: number[] = [];
   private learned = false;
+  private tries = 0;
+  /** The warm-up ended without punches that agree: the first three that do still set the reference. */
+  private guessed = false;
   /** Punches in a row that went over the opponent's head: nobody does that, so the reference is off. */
   private over: number[] = [];
   private lift = RISE.start;
@@ -115,6 +120,7 @@ export class ArmSolver {
     const end = this.furthest(hand, from);
     if (!end) return null;
     this.learn(end);
+    if (!this.learned && ++this.tries >= ENOUGH) this.settle();
     return this.level(end);
   }
 
@@ -179,10 +185,19 @@ export class ArmSolver {
     return { x: p.x, y: p.y + this.lift * clamp(p.z / (RISE_FROM * this.reach.full), 0, 1), z: p.z };
   }
 
+  /** Ends the warm-up with the heights that agree best, or with what suits most screens. Later punches still correct it. */
+  settle(): void {
+    if (this.learned) return;
+    const same = agreeing(this.rises);
+    if (same.length > 1) this.lift = median(same);
+    this.rises = [];
+    this.learned = this.guessed = true;
+  }
+
   private learn(end: P3): void {
     const rise = -FACE_BELOW_EYE - end.y;
     if (end.z < 0.15 || rise < RISE.min || rise > RISE.max) return;
-    if (this.learned) {
+    if (this.learned && !this.guessed) {
       const high = this.lift - rise;
       this.over = high > SAME_LEVEL ? [...this.over, rise] : [];
       if (agreeing(this.over).length >= WARM_UP) this.rises = agreeing(this.over);
@@ -193,9 +208,12 @@ export class ArmSolver {
     this.fulls.push(end.z);
     if (this.fulls.length > KEEP) this.fulls.shift();
     const same = agreeing(this.rises);
-    if (!this.learned && same.length < WARM_UP) return;
-    if (!this.learned) this.rises = same;
-    this.learned = true;
+    if (!this.learned || this.guessed) {
+      if (same.length < WARM_UP) return;
+      this.rises = same;
+      this.learned = true;
+      this.guessed = false;
+    }
     this.lift = median(this.rises);
   }
 }

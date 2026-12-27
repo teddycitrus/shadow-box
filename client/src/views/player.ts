@@ -161,8 +161,24 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
     return { ...punch, target: a.target, off: a.off, ...(p.swing ? { swing: [p.swing[0], p.swing[1], p.speed] as Punch['swing'] } : {}) };
   }
 
+  /** After a practice fight: the guard held for a moment starts the next one, without a walk to the laptop. */
+  const again = { bar: h('i'), from: 0, since: 0 };
+  const REMATCH = { afterMs: 3_000, holdMs: 1_600 };
+
+  function holdForRematch(up: boolean): void {
+    if (!opts.practice || input.kind !== 'camera' || snap?.phase !== 'ended') return;
+    const now = performance.now();
+    if (!up || now - again.from < REMATCH.afterMs) again.since = now;
+    const k = Math.min(1, (now - again.since) / REMATCH.holdMs);
+    again.bar.style.width = `${Math.round(k * 100)}%`;
+    if (k < 1) return;
+    again.from = again.since = now;
+    setup.setReady(true);
+  }
+
   input.onTick = (t) => {
     me = t.body;
+    holdForRematch(t.handsUp);
     stage.head.x = t.body.x;
     stage.head.y = t.body.y;
     arms.setArms(t.arms, input.stance === 'orthodox' ? 'right' : 'left');
@@ -331,8 +347,11 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
     if (winner !== null) foe?.perform(won ? 'lose' : 'win');
     if (won && opts.practice && opts.level) markBeaten(foeId, opts.level);
     endPanel.className = `panel end ${winner === null ? 'draw' : won ? 'win' : 'lose'}`;
+    again.from = again.since = performance.now();
+    again.bar.style.width = '0%';
     endPanel.replaceChildren(
       h('h2', {}, winner === null ? 'Draw' : won ? 'You win' : 'You lose'),
+      ...(opts.practice && input.kind === 'camera' ? [h('p', { class: 'again' }, 'Hold your guard to fight again'), h('div', { class: 'progress' }, again.bar)] : []),
       h('div', { class: 'row' },
         button(opts.practice ? 'Fight again' : 'Rematch', () => {
           if (!opts.practice) endPanel.querySelector('h2')!.textContent = 'Waiting for opponent...';

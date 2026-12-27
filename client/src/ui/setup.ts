@@ -6,6 +6,8 @@ import { KEY_HELP, type InputSource } from '../tracking/input.ts';
 import { button, go, h, setText, setWidth } from './dom.ts';
 
 const LEVEL_NAMES: Record<Level, string> = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
+/** The warm-up can be skipped after this long. */
+const SKIP_AFTER_MS = 12_000;
 const BEATEN_KEY = 'shadowbox:beaten';
 
 /** Opponents beaten in practice, with the hardest level each was beaten on. */
@@ -94,6 +96,8 @@ export class Setup {
   private ready = false;
   private was: boolean | null = null;
   private shutter: HTMLButtonElement;
+  private skip: HTMLButtonElement;
+  private warmSince = 0;
   private shutterAt = 0;
   /** Set once by hand or by finishing the warm-up, so stepping back to the laptop is never needed. */
   private auto = true;
@@ -117,10 +121,12 @@ export class Setup {
       this.shutterAt = performance.now() + 1_500;
     });
     this.shutter.hidden = true;
+    this.skip = button('Start without', () => input.skipWarmUp(), 'ghost');
+    this.skip.hidden = true;
     this.root = h('div', { class: 'panel lobby' },
       h('h2', {}, opts.title),
       opts.code ? this.share(opts.code) : null,
-      h('div', { class: 'calib' }, this.status, h('div', { class: 'progress' }, this.fill)),
+      h('div', { class: 'calib' }, this.status, h('div', { class: 'progress' }, this.fill), this.skip),
       opts.practice ? null : this.players,
       opts.practice ? null : fighterGrid(this.fighter, (id) => {
         this.fighter = id;
@@ -188,6 +194,9 @@ export class Setup {
     // The opponent has to be in full view to be punched at.
     this.root.classList.toggle('warm', seen && !good);
     document.body.classList.toggle('warming', seen && !good);
+    // A way out when the punches are not recognized.
+    if (!seen || good) this.warmSince = now;
+    this.skip.hidden = now - this.warmSince < SKIP_AFTER_MS;
     if (input.kind === 'keys') setText(this.status, 'Keyboard mode');
     else if (good) setText(this.status, 'Set');
     else if (seen) setText(this.status, `Punch at the face: ${left} to go`);

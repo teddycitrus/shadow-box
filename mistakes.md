@@ -98,6 +98,7 @@ Read this before designing a feature or changing a threshold. Add an entry whene
 
 - **A linked `node_modules` in a temporary worktree.** `git worktree remove --force` followed the link and emptied the real folder. Rule: install in the copy, or remove the link itself first.
 
+- **A step without a way out.** The warm-up hid every button until three punches agreed, so an unlucky camera angle meant a reload; and a reference taken from a bad guess could never be corrected again. Rule: for every state ask how the player leaves it when nothing works, and never treat a guess like a measurement.
 - **Animating a blur on the big lettering.** "Round 1" and "Fight!" flew in with a 14 px blur at 2.6 times their size: 50 to 80 ms a frame, half a dozen times, right when the first punch is thrown. Rule: animate position and opacity only.
 - **First use during the fight.** Compiled shaders still cost 40 ms on their first draw, and building the sound took 117 ms at the bell. Rule: draw every effect and every kind of lettering once while loading, and look for frames over 40 ms in a whole recorded round, not at the average.
 - **Measuring the player before they stand still.** The arm solver kept the body size from while they walked up to the camera; the warm-up then took up to 8 seconds longer. Rule: start measuring when the guard is held.

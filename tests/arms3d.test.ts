@@ -118,4 +118,23 @@ describe('arms in 3D', () => {
     for (let n = 5; n < 8; n++) straight(s, n * 900, -FACE_BELOW_EYE, 0.2);
     expect(Math.abs(straight(s, 7200, -FACE_BELOW_EYE, 0.2).y + FACE_BELOW_EYE)).toBeLessThan(0.03);
   });
+
+  it('never keeps anybody in the warm-up: after seven punches it goes on with the best it has', () => {
+    const s = new ArmSolver();
+    const heights = [0.3, -0.45, 0.02, -0.75, 0.5, -0.2, -1];
+    heights.forEach((y, n) => {
+      expect(s.warm).toBeLessThan(WARM_UP);
+      straight(s, n * 900, y, 0);
+    });
+    expect(s.warm).toBe(WARM_UP);
+    // And it still finds the real height afterwards.
+    for (let n = 7; n < 13; n++) straight(s, n * 900, -FACE_BELOW_EYE, 0.2);
+    expect(Math.abs(straight(s, 13 * 900, -FACE_BELOW_EYE, 0.2).y + FACE_BELOW_EYE)).toBeLessThan(0.1);
+  });
+
+  it('can be told to go on at once', () => {
+    const s = new ArmSolver();
+    s.settle();
+    expect(s.warm).toBe(WARM_UP);
+  });
 });

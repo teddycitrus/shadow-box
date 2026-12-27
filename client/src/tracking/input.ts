@@ -63,11 +63,15 @@ export interface InputSource {
   onTick: (t: InputTick) => void;
   start(): Promise<void>;
   recalibrate(): void;
+  /** Ends the warm-up with what has been learned so far. */
+  skipWarmUp(): void;
   /** The camera's shutter: null when it cannot be chosen or there is no need to, else whether it is held short. */
   readonly fastCamera: boolean | null;
   setFastCamera(on: boolean): void;
 }
 
+/** Not seen for this long, a player counts as out of sight (ms). */
+const LOST_MS = 300;
 /** Below this many pictures a second fast punches start to fall between two of them. */
 const SLOW_FPS = 25;
 
@@ -87,6 +91,7 @@ export class CameraInput implements InputSource {
   private watch = new ArmWatch();
   private last: Read | null = null;
   private healthAt = 0;
+  private away = false;
   /** Dev-only session recording, enabled with ?debug=1 on the Vite dev server. */
   readonly log: SessionLog | null = import.meta.env.DEV && new URLSearchParams(location.search).get('debug') === '1' ? new SessionLog() : null;
 
@@ -138,6 +143,19 @@ export class CameraInput implements InputSource {
     this.watch = new ArmWatch();
   }
 
+  skipWarmUp(): void {
+    this.solver.settle();
+  }
+
+  /** A player who is out of sight for longer than a blink stands in guard where they were last seen. */
+  private gone(now: number): void {
+    if (!this.last || this.away || now - this.last.t < LOST_MS) return;
+    this.away = true;
+    this.watch = new ArmWatch();
+    const { x, y } = this.last.body;
+    this.onTick({ t: now, body: { x, y, guard: 'high' }, handsUp: false, launched: [], punches: [], arms: { left: AT_HOME, right: AT_HOME } });
+  }
+
   private handle(f: BodyFrame | null): void {
     this.frame = f;
     if (f) this.log?.frame(f);
@@ -153,7 +171,8 @@ export class CameraInput implements InputSource {
       return;
     }
     // Losing the player for a moment keeps the last known position; nothing new can be said.
-    if (!f) return;
+    if (!f) return this.gone(performance.now());
+    this.away = false;
     const r = this.reader.update(f);
     this.last = r;
     for (const s of r.strikes) this.solver.threw(s.t);
@@ -235,6 +254,7 @@ export class KeyInput implements InputSource {
   }
 
   recalibrate(): void {}
+  skipWarmUp(): void {}
   setFastCamera(): void {}
 
   private get low(): boolean {
