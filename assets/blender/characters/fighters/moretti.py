@@ -24,7 +24,7 @@ FIGHTER = {
         'neck-scale-horiz-incr': 0.8, 'neck-scale-depth-incr': 0.6, 'neck-scale-vert-decr': 0.5, 'stomach-pregnant-incr': 0.8, 'stomach-tone-decr': 0.8, 'torso-scale-depth-incr': 0.7, 'torso-scale-horiz-incr': 0.6,
         '*-upperarm-fat-incr': 0.35, '*-upperarm-muscle-incr': 0.4, '*-lowerarm-muscle-incr': 0.7, '*-lowerarm-fat-incr': 0.3, 'hip-scale-horiz-incr': 0.1, '*-upperleg-scale-horiz-decr': 0.25, '*-lowerleg-muscle-incr': 0.3,
     },
-    'sculpt': lk.chain(lk.cauliflower((1,), 0.7, 9), lk.belly(0.092, 0.18, 0.15, 0.014), lk.broaden(0.010, 0.10, 0.010)),
+    'sculpt': lk.chain(lk.cauliflower((1,), 0.7, 9), lk.belly(0.092, 0.18, 0.15, 0.014), lk.broaden(0.010, 0.10, 0.004)),
     'skin': {
         'seed': 41, 'base': {'middleage_caucasian_male': 0.55, 'old_caucasian_male': 0.45}, 'tone': '#cb9876', 'contrast': 1.05, 'muscle': 0.35, 'ripped': 0.2, 'tank_tan': 0.75, 'tan_color': '#b9744c',
         'redness': 0.55, 'flush': '#c2492f', 'lips': '#9c5a4e', 'nipple': '#84503f', 'socket': '#a0695c', 'eye_shadow': 0.75, 'veins': 0.3, 'sweat': 1.0,
@@ -34,7 +34,7 @@ FIGHTER = {
         'wrinkles': [{'pts': [(-0.040, -0.146, 0.789), (0, -0.154, 0.792), (0.040, -0.146, 0.789)], 'depth': 0.0006}, {'pts': [(-0.040, -0.150, 0.778), (0, -0.157, 0.780), (0.040, -0.150, 0.778)], 'depth': 0.0007},
                      {'pts': [(-0.0065, -0.158, 0.757), (-0.0080, -0.157, 0.746)], 'depth': 0.0008}, {'pts': [(0.0065, -0.158, 0.757), (0.0080, -0.157, 0.746)], 'depth': 0.0008}],
         'moles': [(0.044, -0.133, 0.683, 0.0018), (0.10, -0.10, 0.30, 0.0022)],
-        'tattoos': [ink.decal(ink.heart_banner('MAMMA'), (0.232, -0.055, 0.450), (-0.35, 0, 1), 0.040, '#27343a', age=1.0)],
+        'tattoos': [ink.decal(ink.heart_banner('MAMMA'), (0.276, -0.036, 0.474), (-0.64, 0, 0.77), 0.040, '#27343a', age=1.0)],
         'hair_paint': [
             {'field': lk.scalp(recede=REC, temple=TEM, soft=0.014), 'count': 60000, 'length': 0.005, 'flow': lk.back, 'color': HAIR[0], 'shade': 0.62, 'weight': 0.7, 'mess': 0.25},
             {'field': lk.beard(cheek=0.004, neck=0.012), 'count': 60000, 'length': 0.0016, 'flow': sk.beard_flow, 'color': '#1b1614', 'shade': 0.42, 'weight': 0.6, 'mess': 0.4},
@@ -59,7 +59,7 @@ FIGHTER = {
     'trunks': {
         'waist': 0.632, 'hem': 0.390, 'full': 1.06, 'seed': 33, 'color': '#6b1426', 'thread': '#e9dcc0', 'slit': 0.05, 'piping': '#e9dcc0', 'ease': 0.018, 'leg_ease': 0.034, 'lean': 0.10,
         'side_bands': [(0.0, 0.012, '#e9dcc0')], 'hem_bands': [(0.0, 0.010, '#e9dcc0')],
-        'band_color': '#e9dcc0', 'band_lines': [(0.12, 0.16, '#6b1426'), (0.84, 0.88, '#6b1426')], 'name': 'MORETTI', 'name_color': '#6b1426', 'name_h': 0.42, 'band': 0.078, 'ribs': 15, 'band_share': 0.19, 'rows': 22,
+        'band_color': '#e9dcc0', 'band_lines': [(0.12, 0.16, '#6b1426'), (0.84, 0.88, '#6b1426')], 'name': 'MORETTI', 'name_color': '#6b1426', 'name_h': 0.37, 'band': 0.078, 'ribs': 15, 'band_share': 0.19, 'rows': 22,
     },
     'boots': {'top': 0.120, 'color': '#2a1c17', 'accent': '#4a2f22', 'accents': ('heel', 'toe'), 'bars': 0, 'lace': '#e7dcc4', 'sole': '#7c5a3a', 'tongue': '#2a1c17', 'rough': 0.55, 'cutoff': 0.25, 'dirt': 0.5},
     'bands': [

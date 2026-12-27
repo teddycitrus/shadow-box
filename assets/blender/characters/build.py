@@ -11,6 +11,7 @@ import importlib
 import os
 import sys
 import time
+sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from lib import fighter

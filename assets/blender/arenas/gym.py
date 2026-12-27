@@ -264,6 +264,7 @@ def front_wall(k):
     with k.at(rot(0, 0, 180)), k.part('wall_front', .7):
         band(k, -X, -1.2, Y, FLOOR, CEIL, upper='plaster')
         band(k, -1.2, X, Y, FLOOR, CEIL)
+        k.box((-1.2, Y - .13, (FLOOR + CEIL) / 2), (.52, .26, CEIL - FLOOR), 'brick', '#e8dcd2', tile=2.3, skip='Y')
         k.box((0, Y - .03, FLOOR + .09), (2 * X, .05, .18), 'planks', '#5d4a3a', b=.006)
         k.box((0, Y - .04, FLOOR + 1.05), (1.05, .06, 2.1), 'planks', '#41584e')
         k.box((0, Y - .02, FLOOR + 1.08), (1.22, .06, 2.2), 'planks', '#33423c')

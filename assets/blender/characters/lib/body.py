@@ -12,6 +12,8 @@ from .glb import Part, vertex_normals, tri
 # Where the eye and the teeth live in the skin atlas (u0, v0, size), a corner the body layout leaves free.
 EYE_UV = (0.775, 0.845, 0.145)
 TEETH_UV = (0.575, 0.895, 0.185, 0.1)
+# A point on the mouth lining.
+LINING_UV = (0.84, 0.05)
 
 # Expression morphs as MakeHuman face units.
 EXPR = {
@@ -200,7 +202,10 @@ def build_teeth(h, guard):
         for name, d in h.morph_all.items():
             dv = d[lo:hi]
             p.morphs[name] = (dv, vertex_normals(v + dv, p.t) - p.n)
-        p.attrs['zr'] = zr
+        # The backs of the teeth take the dark of the mouth, or light from behind the head makes them glow.
+        fn = np.cross(p.v[p.t[:, 1]] - p.v[p.t[:, 0]], p.v[p.t[:, 2]] - p.v[p.t[:, 0]])
+        out_ = np.stack([p.v[:, 0], p.v[:, 1] - p.v[:, 1].max(), 0 * p.v[:, 0]], 1)[p.t].mean(1)
+        p.uv[((fn * out_).sum(1) <= 0) | (np.abs(unit(fn)[:, 2]) > 0.75)] = LINING_UV
         parts.append(p)
     return parts
 

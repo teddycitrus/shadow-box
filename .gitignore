@@ -15,3 +15,4 @@ tests/fixtures/video/
 tests/fixtures/fast/*.webm
 tests/fixtures/external/*.mp4
 tests/fixtures/external/*.webm
+__pycache__/

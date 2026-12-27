@@ -36,7 +36,7 @@ FIGHTER = {
         'colors': ['#0d0a09', '#15100e', '#1d1613'], 'lash': '#080504', 'shell': 'curl', 'shell_count': 60000, 'rough': 0.8, 'cutoff': 0.3,
         'shells': [{'field': hairline_field, 'length': lambda c: 0.0012 + 0.0085 * lk.height(0.742, 0.805)(c), 'layers': 4, 'soft': 0.004, 'dense': 0.32} for hairline_field in [lambda c: np.minimum(sk.scalp_field(c, LINE), c[:, 2] - 0.7 - 0.10 * np.maximum(c[:, 1] + 0.02, 0) - 0.035)]],
     },
-    'gloves': {'scale': 0.985, 'accent': '#121214', 'trim': '#d9a93a', 'panels': ('palm', 'thumb'), 'closure': 'tape', 'tape': '#e8e2d2', 'thread': '#d9a93a', 'gloss': 0.33, 'scuff': 0.10, 'quilt': ()},
+    'gloves': {'scale': 0.985, 'accent': '#121214', 'trim': '#d9a93a', 'panels': ('palm', 'thumb'), 'closure': 'tape', 'bead': 0.0034, 'tape': '#e8e2d2', 'thread': '#d9a93a', 'gloss': 0.33, 'scuff': 0.10, 'quilt': ()},
     'trunks': {
         'waist': 0.585, 'hem': 0.345, 'full': 1.12, 'seed': 5, 'color': '#101013', 'rough': 0.50, 'slit': 0.10, 'piping': '#d9a93a', 'thread': '#d9a93a',
         'side_bands': [(0.0, 0.030, '#d9a93a'), (0.036, 0.042, '#d9a93a')], 'hem_bands': [(0.0, 0.016, '#d9a93a')],

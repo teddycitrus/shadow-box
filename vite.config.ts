@@ -37,7 +37,7 @@ const fixtureWriter: Plugin = {
     server.middlewares.use('/__clips/', (req, res) => {
       const name = decodeURIComponent((req.url ?? '').slice(1).split('?')[0]);
       const path = `tests/fixtures/external/${name}`;
-      if (!/^[\w-]+\.mp4$/.test(name) || !existsSync(path)) {
+      if (!/^[\w-]+\.(mp4|json)$/.test(name) || !existsSync(path)) {
         res.statusCode = 404;
         return void res.end();
       }
@@ -45,7 +45,7 @@ const fixtureWriter: Plugin = {
       const range = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? '');
       const start = range ? Number(range[1]) : 0, end = range?.[2] ? Number(range[2]) : size - 1;
       res.writeHead(range ? 206 : 200, {
-        ...ISOLATED, 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1,
+        ...ISOLATED, 'Content-Type': name.endsWith('.json') ? 'application/json' : 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1,
         ...(range ? { 'Content-Range': `bytes ${start}-${end}/${size}` } : {}),
       });
       createReadStream(path, { start, end }).pipe(res);

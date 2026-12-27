@@ -74,7 +74,7 @@ def build(cfg, out, draft=False):
     log('boots')
     for i, sl in enumerate(cfg.get('bands', [])):
         for s in sl.get('sides', 'lr'):
-            p = kit.sleeve(h, h.head[sl['from'] + s], h.head[sl['to'] + s], sl['t0'], sl['t1'], sl['off'], KIT[sl['box']], [b + s for b in sl['allow']], sl.get('rows', 2), sl.get('seg', 18), flare=sl.get('flare', 0))
+            p = kit.sleeve(h, h.head[sl['from'] + s], h.head[sl['to'] + s], sl['t0'], sl['t1'], sl['off'] + (0.002 if sl['box'] == 'sock' else 0), KIT[sl['box']], [b + s for b in sl['allow']], sl.get('rows', 2), sl.get('seg', 18), flare=sl.get('flare', 0), tuck=(h.head['calf_l'][2] - bt['top'] + 0.004) / (h.head['calf_l'][2] - h.head['foot_l'][2]) if sl['box'] == 'sock' else None)
             kparts.append(p)
             painters.append((p, kit.paint_band_part(p, ksize, sl['paint'])))
     for g in cfg.get('garments', []):
@@ -138,7 +138,9 @@ def build(cfg, out, draft=False):
     for spec in hd.get('shade', []):
         ao = ao * (1 - spec[1] * np.clip(spec[0](S.c), 0, 1))
     log('occlusion')
-    base, nrm, orm, bruise = skin.paint_skin(h, S, full, ao, cfg['skin'], size)
+    key = digest(('skin.py', 'paint.py', 'looks.py', 'ink.py', f"../fighters/{cfg['id']}.py"), np.round(h.v, 4), np.round(ao, 2), size)
+    maps = cached(f"skin_{cfg['id']}", key, lambda: tuple(np.asarray(m, np.float16) for m in skin.paint_skin(h, S, full, ao, cfg['skin'], size)))
+    base, nrm, orm, bruise = (m.astype(F) for m in maps)
     log('skin painted')
     KB = np.tile(np.array([0.2, 0.2, 0.2], F), (ksize, ksize, 1))
     KN = np.tile(np.array([0.5, 0.5, 1.0], F), (ksize, ksize, 1))
@@ -157,7 +159,7 @@ def build(cfg, out, draft=False):
     w = glb.Writer()
     q = (70, 74, 70) if draft else cfg.get('quality', (86, 88, 80))
     w.material('skin', paint.to_image('skin_base', np.concatenate([paint.to_srgb(base), bruise[..., None]], -1), True), paint.to_image('skin_normal', nrm), paint.to_image('skin_orm', half(orm)), q=q)
-    w.material('kit', paint.to_image('kit_base', paint.to_srgb(KB), True), paint.to_image('kit_normal', KN), paint.to_image('kit_orm', half(KO)), q=q, doubleSided=True)
+    w.material('kit', paint.to_image('kit_base', paint.to_srgb(KB), True), paint.to_image('kit_normal', half(KN)), paint.to_image('kit_orm', half(KO)), q=q, doubleSided=True)
     w.material('glove', paint.to_image('glove_base', np.concatenate([paint.to_srgb(gmaps[0][..., :3]), gmaps[0][..., 3:]], -1), True), paint.to_image('glove_normal', gmaps[1]), paint.to_image('glove_orm', gmaps[2]), q=q)
     w.material('hair', paint.to_image('hair_base', np.concatenate([paint.to_srgb(ha[..., :3]), ha[..., 3:]], -1), True), paint.to_image('hair_normal', hn), q=q, alphaMode='MASK', alphaCutoff=hd.get('cutoff', 0.35), doubleSided=True)
     w.g['materials'][-1]['pbrMetallicRoughness']['roughnessFactor'] = hd.get('rough', 0.55)

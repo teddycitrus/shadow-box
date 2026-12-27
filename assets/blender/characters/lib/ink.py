@@ -128,10 +128,10 @@ def heart_banner(text):
     def fn(u, v):
         if 'm' not in tm:
             tm['m'] = solid.text_mask(text, None, 96)
-        x, y = u / 0.85, (v - 0.10) / 0.85
-        f = (x * x + y * y - 0.55) ** 3 - x * x * y ** 3 * 1.2
-        k = np.where(f < 0, 0.45 + 0.35 * (np.abs(np.sin((x + y) * 30)) < 0.4), 0.0)
-        k = np.where(np.abs(f) < 0.022, 1.0, k)
+        x, y = u * 1.28, v * 1.22 - 0.10
+        f = (x * x + y * y - 1) ** 3 - x * x * y ** 3
+        k = np.where(f < 0, 0.38 + 0.40 * (np.abs(np.sin((x + y) * 16)) < 0.35), 0.0)
+        k = np.where(np.abs(f) < 0.055 * (1 + 2 * np.abs(y)), 1.0, k)
         yb = v + 0.12 + 0.10 * np.cos(u * 2.2)
         ban = (np.abs(yb) < 0.19) & (np.abs(u) < 1.0)
         k = np.where(ban, 0.0, k)

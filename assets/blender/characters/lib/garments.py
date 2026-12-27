@@ -69,7 +69,7 @@ def top(d):
 
 def shell_from(p, d, box):
     from .glb import vertex_normals
-    q = kit.clip_part(p, p.attrs['f'])
+    q = largest(kit.clip_part(p, p.attrs['f']))
     c = q.attrs['c']
     lift = np.full(len(q.v), d['off'])
     if 'loose' in d:
@@ -86,9 +86,9 @@ def shell_from(p, d, box):
             np.add.at(acc, e[:, x], v[e[:, y]])
             np.add.at(cnt, e[:, x], 1)
         v = 0.5 * v + 0.5 * acc / cnt[:, None]
-    # Never let the smoothing sink the cloth back into the skin.
-    back = ((v - base) * n0).sum(1)
-    v = base + (v - base) + n0 * np.maximum(-back - d['off'] * 0.55, 0)[:, None]
+    # Only in or out: sliding along the surface would crumple the cut edges. Never back into the skin.
+    move = np.maximum(((v - base) * n0).sum(1), -d['off'] * 0.55)
+    v = base + n0 * move[:, None]
     q.v = v
     # Vertices repeat along texture seams of the body, so weld by place before taking normals.
     _, inv = np.unique(np.round(v, 6), axis=0, return_inverse=True)
@@ -102,6 +102,24 @@ def shell_from(p, d, box):
     q.uv = (q.uv - [u0, v0]) * s + [box[0], box[1]]
     q.name, q.material, q.morphs = 'Top', 'kit', {}
     return hem(q, d['off'] + 0.004)
+
+
+def largest(p):
+    """Drops loose scraps left by the cut, keeping the biggest connected piece."""
+    _, at = np.unique(np.round(p.v, 6), axis=0, return_inverse=True)
+    t = at.ravel()[p.t]
+    up = np.arange(t.max() + 1)
+    while True:
+        m = np.minimum.reduce([up[t[:, 0]], up[t[:, 1]], up[t[:, 2]]])
+        new = up.copy()
+        for i in range(3):
+            np.minimum.at(new, t[:, i], m)
+        if (new == up).all():
+            break
+        up = new
+    lab = up[t[:, 0]]
+    ids, n = np.unique(lab, return_counts=True)
+    return p.subset(lab == ids[n.argmax()])
 
 
 def hem(p, depth):

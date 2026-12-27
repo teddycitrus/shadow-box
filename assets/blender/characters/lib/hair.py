@@ -110,19 +110,20 @@ def atlas(d, size=1024, seed=1):
     pal = [srgb(c) for c in d['colors']]
     root = srgb(d.get('root', d['colors'][0])) if d.get('root') else None
 
-    def tint(sh, t):
+    def tint(sh, t, dark):
         i = np.clip((sh * len(pal)).astype(int), 0, len(pal) - 1)
         c = np.stack(pal)[i]
         c = c * (0.55 + 0.80 * ((sh * 7.31) % 1.0))[..., None]
         if root is not None:
             k = smoothstep(t, d.get('root_to', 0.35) - 0.2, d.get('root_to', 0.35) + 0.15)
             c = root * (1 - k)[..., None] + c * k[..., None]
-        return c * (d.get('root_shade', 0.30) + (1 - d.get('root_shade', 0.30)) * smoothstep(t, 0.02, 0.55))[..., None]
+        k = d.get('root_shade', 0.30) if dark is None else dark
+        return c * (k + (1 - k) * smoothstep(t, 0.02, 0.55))[..., None]
 
-    def put(cell, cov, sh, nx, t):
+    def put(cell, cov, sh, nx, t, dark=None):
         x0, y0 = int(cell[0] * size), int(cell[1] * size)
         h, w = cov.shape
-        c = tint(sh, t)
+        c = tint(sh, t, dark)
         # Colour bleeds past the strands so mip levels do not fringe.
         m = cov > 0.35
         fill = c[m].mean(0) if m.any() else pal[0]
@@ -141,7 +142,7 @@ def atlas(d, size=1024, seed=1):
     for i, cell in enumerate(CELLS['coarse']):
         w, h = int(size / 16), int(size / 4)
         cov, sh, nx = strands(w, h, [46, 40, 32, 24][i], rng, 1.05 * k, d.get('beard_wave', 0.05), 0.10, 0.5, [0.45, 0.4, 0.3, 0.2][i], 0.32, 1.2, [4, 4, 3, 3][i], [0, 0.1, 0.2, 0.3][i])
-        put(cell, cov, sh, nx, np.repeat(((np.arange(h) + 0.5) / h)[:, None], w, 1))
+        put(cell, cov, sh, nx, np.repeat(((np.arange(h) + 0.5) / h)[:, None], w, 1), d.get('beard_root', 0.55))
 
     s = int(size * 0.75)
     reach, shade, nx, ny = fuzz(s, d.get('shell', 'stub'), rng, d.get('shell_count', 34000))

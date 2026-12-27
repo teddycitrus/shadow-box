@@ -3,14 +3,11 @@
 // pose model and is saved with the exact time of every punch.
 //   /dev/synth.html?clips=100&seed=1&save=http://localhost:4600/save/
 import * as THREE from 'three';
-import { loadAndCompile, loadLiteRt, Tensor } from '@litertjs/core';
 import { FIGHTER_IDS, ROSTER } from '../../shared/roster.ts';
 import type { Hand, PunchType, Zone } from '../../shared/types.ts';
 import { RiggedFighter } from '../src/scene/fighter.ts';
-import { cropRgb, fullCrop, nextCrop, toPoints, type Crop } from '../src/tracking/crop.ts';
-import { JOINTS } from '../src/tracking/keypoints.ts';
 import { handFor } from '../src/tracking/names.ts';
-import { shrink } from '../src/tracking/strike-net.ts';
+import { poseModel, Recorder } from './pose.ts';
 
 const q = new URLSearchParams(location.search);
 const CLIPS = Number(q.get('clips') ?? 4), SAVE = q.get('save'), SHOW = q.has('show');
@@ -72,7 +69,9 @@ function room(scene: THREE.Scene): void {
 const TYPES: PunchType[] = ['jab', 'jab', 'cross', 'cross', 'leftHook', 'rightHook', 'leftUppercut', 'rightUppercut'];
 const kind = (t: PunchType) => (t === 'jab' || t === 'cross' ? 'straight' : t.endsWith('Hook') ? 'hook' : 'uppercut');
 
-async function clip(n: number, infer: (x: Uint8Array) => Promise<Float32Array>): Promise<void> {
+const model = await poseModel();
+
+async function clip(n: number): Promise<void> {
   const id = pick(FIGHTER_IDS);
   const f = await RiggedFighter.load(id, pick(['red', 'blue'] as const));
   const scene = new THREE.Scene();
@@ -102,7 +101,7 @@ async function clip(n: number, infer: (x: Uint8Array) => Promise<Float32Array>):
   const shutter = Math.min(0.95, between(0.15, 1.1));
 
   const punches: { t: number; hand: Hand; type: string; level: string }[] = [];
-  let next = between(0.4, 1.2), queue = 0, busyUntil = 0;
+  let next = between(0.4, 1.2), queue = 0;
   const lively = rnd() < 0.8;
   const act = (t: number) => {
     if (t < next) return;
@@ -117,7 +116,6 @@ async function clip(n: number, infer: (x: Uint8Array) => Promise<Float32Array>):
       f.punch({ type, hand, target }, ms, aim);
       punches.push({ t: t + ms / 1000, hand, type: kind(type), level: target });
       next = t + ms / 1000 + (queue ? between(0.05, 0.3) : between(0.4, 1.4));
-      busyUntil = next;
     } else if (r < 0.8) {
       const d = pick(['guard', 'low', 'duck', 'left', 'right', 'open', 'open'] as const);
       f.setDefense({ guard: d === 'guard', low: d === 'low', duck: d === 'duck', slip: d === 'left' || d === 'right' ? d : 'none' });
@@ -134,10 +132,8 @@ async function clip(n: number, infer: (x: Uint8Array) => Promise<Float32Array>):
   };
 
   const frames = Math.round(SECS * fps), dt = 1 / fps;
-  const pts: number[][] = [];
-  let lw = 0, lh = 0, crop: Crop | null = null;
-  const lumas: Uint8Array[] = [];
-  const input = new Uint8Array(192 * 192 * 3);
+  const rec = new Recorder();
+  model.next();
   for (let i = -20; i < frames; i++) {
     const t = i * dt;
     if (i >= 0) act(t);
@@ -165,37 +161,13 @@ async function clip(n: number, infer: (x: Uint8Array) => Promise<Float32Array>):
       renderer.setRenderTarget(null);
       renderer.render(quadScene, flat);
     }
-    const l = shrink(px, W, H, 1, W * 4, (k) => px[k], 4);
-    [lw, lh] = [l.w, l.h];
-    lumas.push(l.data);
-    const c: Crop = crop ?? fullCrop(W, H);
-    cropRgb(px, W, H, W * 4, false, c, 192, input);
-    const p = toPoints(await infer(input), c, H);
-    crop = nextCrop(p, W, H, crop);
-    pts.push(JOINTS.flatMap((j) => [+p[j].x.toFixed(4), +p[j].y.toFixed(4), +p[j].c.toFixed(2)]));
+    rec.add(await model.run(px, W, H));
   }
   scene.remove(f.object);
   const name = `syn-${q.get('seed') ?? 1}-${n}`;
-  if (SAVE) {
-    const all = new Uint8Array(lumas.length * lw * lh);
-    lumas.forEach((l, i) => all.set(l, i * lw * lh));
-    const post = (file: string, body: BodyInit) => fetch(SAVE + file, { method: 'POST', body });
-    await post(`${name}.u8`, all);
-    await post(`${name}.json`, JSON.stringify({ name, id, fps, w: lw, h: lh, bare, joints: JOINTS, punches: punches.filter((p) => p.t < SECS), pts }));
-  }
-  log(`${n + 1}/${CLIPS} ${id} ${fps} fps, ${punches.length} punches ${busyUntil ? '' : ''}`);
+  if (SAVE) await rec.save(SAVE, { name, fps, punches: punches.filter((p) => p.t < SECS), info: { id, bare } });
+  log(`${n + 1}/${CLIPS} ${id} ${fps} fps, ${punches.length} punches`);
 }
 
-await loadLiteRt('/litert/', { threads: crossOriginIsolated });
-const model = await loadAndCompile('/models/movenet_lightning_int8.tflite', { accelerator: 'wasm', cpuOptions: { numThreads: 2 } });
-const infer = async (x: Uint8Array): Promise<Float32Array> => {
-  const a = new Tensor(x, [1, 192, 192, 3]);
-  const r = await model.run(a);
-  const o = Array.isArray(r) ? r[0] : Object.values(r as Record<string, Tensor>)[0];
-  const v = Float32Array.from(o.toTypedArray() as Float32Array);
-  o.delete();
-  a.delete();
-  return v;
-};
-for (let n = 0; n < CLIPS; n++) await clip(n, infer);
+for (let n = 0; n < CLIPS; n++) await clip(n);
 console.log('BENCH DONE');

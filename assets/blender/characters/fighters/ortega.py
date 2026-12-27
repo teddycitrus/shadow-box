@@ -30,7 +30,7 @@ FIGHTER = {
         'torso-scale-horiz-incr': 0.6, 'torso-scale-depth-incr': 0.45, 'torso-muscle-pectoral-incr': 0.5, 'torso-muscle-dorsi-incr': 0.5, '*-upperarm-muscle-incr': 0.6, '*-upperarm-shoulder-muscle-incr': 0.6,
         '*-lowerarm-muscle-incr': 0.6, '*-lowerarm-scale-horiz-incr': 0.25, '*-upperleg-muscle-incr': 0.4, '*-lowerleg-muscle-incr': 0.5, 'measure-lowerarm-length-decr': 0.35, 'measure-upperarm-length-decr': 0.3,
     },
-    'sculpt': lk.chain(lk.cauliflower((-1,), 0.7), lk.broaden(0.022, 0.13, 0.012)),
+    'sculpt': lk.chain(lk.cauliflower((-1,), 0.7), lk.broaden(0.022, 0.13, 0.005)),
     'skin': {
         'seed': 11, 'base': {'middleage_caucasian_male': 0.75, 'middleage_asian_male': 0.25}, 'tone': '#b27e5b', 'contrast': 1.0, 'muscle': 0.95, 'ripped': 0.45, 'tan': 0.25, 'tan_color': '#b97a4e',
         'redness': 0.36, 'flush': '#b2543a', 'lips': '#96594b', 'nipple': '#70402f', 'socket': '#a3695a', 'veins': 0.7, 'sweat': 0.85,

@@ -44,12 +44,12 @@ FIGHTER = {
         ],
     },
     'hair': {
-        'colors': HAIR, 'lash': '#4a2212', 'rough': 0.68, 'cutoff': 0.25, 'shell': 'stub', 'wave': 0.045, 'beard_wave': 0.07,
+        'colors': HAIR, 'lash': '#4a2212', 'rough': 0.68, 'cutoff': 0.25, 'shell': 'stub', 'wave': 0.045, 'beard_root': 0.75, 'beard_wave': 0.07,
         'cards': [
             {'field': lambda c: np.minimum(sk.scalp_field(c, temple=0.008), c[:, 2] - 0.764 - 0.12 * np.maximum(c[:, 1] + 0.02, 0)), 'spacing': 0.0068, 'length': lambda c: 0.032 + 0.022 * smoothstep(-c[:, 1], 0.03, 0.12), 'width': 0.0110, 'clump': 0.32, 'tries': 16000, 'flow': sweep,
              'lift': lambda c: 0.45 + 0.55 * smoothstep(-c[:, 1], 0.08, 0.13), 'cells': ['straight'], 'segs': 3, 'curve': 1.1, 'mess': 0.10, 'lift_mess': 0.08, 'taper': 0.40, 'roll': 0.25},
             {'field': lambda c: np.minimum(sk.scalp_field(c, temple=0.004), 0.011 - np.abs(c[:, 2] - 0.768)), 'spacing': 0.0075, 'length': 0.018, 'width': 0.0092, 'clump': 0.2, 'flow': sk.hair_flow, 'lift': 0.26, 'cells': ['straight'], 'segs': 2, 'mess': 0.12, 'roll': 0.2},
-            {'field': lambda c: sk.beard_field(c, -0.0035), 'spacing': 0.0042, 'length': lambda c: 0.0165 + 0.012 * smoothstep(-c[:, 2], -0.650, -0.622), 'width': 0.0105, 'flow': sk.beard_flow, 'lift': 0.26, 'cells': ['coarse'], 'segs': 1, 'curve': 0.5,
+            {'field': lambda c: sk.beard_field(c, -0.0035), 'spacing': 0.0042, 'length': lambda c: 0.0165 + 0.012 * smoothstep(-c[:, 2], -0.650, -0.622), 'width': 0.0130, 'flow': sk.beard_flow, 'lift': 0.26, 'cells': ['coarse'], 'segs': 1, 'curve': 0.5,
              'mess': 0.26, 'roll': 0.45, 'tries': 40000},
             {'field': lambda c: sk.moustache_field(c), 'spacing': 0.0027, 'length': 0.0155, 'width': 0.0075, 'flow': sk.beard_flow, 'lift': 0.30, 'cells': ['coarse'], 'segs': 1, 'curve': 0.7, 'mess': 0.18, 'gravity': 0.15},
         ],

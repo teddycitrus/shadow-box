@@ -26,7 +26,7 @@ FIGHTER = {
         '*-upperarm-muscle-incr': 0.35, '*-lowerarm-muscle-incr': 0.8, '*-lowerarm-scale-horiz-incr': 0.2, 'stomach-pregnant-incr': 0.08, 'stomach-tone-decr': 0.2,
     },
     'sculpt': lk.cauliflower((1, -1), 0.9, 3),
-    'cut': {'boot': 0.150},
+    'cut': {'boot': 0.150}, 'refine': 0.0016, 'refine_body': 0.0025, 'glove_tris': 1300,
     'skin': {
         'seed': 71, 'base': {'old_caucasian_male': 1.0}, 'tone': '#c8967a', 'contrast': 1.15, 'muscle': 0.6, 'ripped': 0.3, 'tan': 0.55, 'tan_color': '#b87750', 'photo_relief': 0.95,
         'redness': 0.75, 'flush': '#bd4c37', 'lips': '#9d6257', 'nipple': '#8a5648', 'socket': '#a3706a', 'eye_shadow': 0.85, 'veins': 1.3, 'sweat': 0.55, 'freckles': 0.18, 'freckle_color': '#9a6848',
@@ -37,7 +37,7 @@ FIGHTER = {
         'wrinkles': crow(1) + crow(-1) + [{'pts': [(-0.045, -0.143, 0.792), (0, -0.153, 0.795), (0.045, -0.143, 0.792)], 'depth': 0.0008}, {'pts': [(-0.046, -0.147, 0.782), (0, -0.156, 0.784), (0.046, -0.147, 0.782)], 'depth': 0.0010},
                                          {'pts': [(-0.040, -0.151, 0.772), (0, -0.158, 0.773), (0.040, -0.151, 0.772)], 'depth': 0.0008}],
         'moles': [(0.057, -0.105, 0.690, 0.0016)],
-        'tattoos': [ink.decal(ink.anchor, (0.232, -0.060, 0.450), (-0.35, 0, 1), 0.044, '#33474f', age=1.6)],
+        'tattoos': [ink.decal(ink.anchor, (0.274, -0.038, 0.472), (-0.64, 0, 0.77), 0.042, '#33474f', age=1.6)],
         'hair_paint': [
             {'field': hairline, 'count': 70000, 'length': 0.0040, 'flow': lk.forward, 'color': '#8d8a86', 'shade': 0.34, 'weight': 0.7, 'mess': 0.35},
             {'field': lk.beard(cheek=0.001, neck=0.005, soft=0.011), 'count': 70000, 'length': 0.0040, 'flow': sk.beard_flow, 'color': '#a3a09b', 'shade': 0.42, 'weight': 0.75, 'mess': 0.4},
@@ -47,19 +47,19 @@ FIGHTER = {
         ],
     },
     'hair': {
-        'colors': HAIR, 'lash': '#4a4340', 'rough': 0.75, 'cutoff': 0.25, 'shell': 'stub', 'beard_wave': 0.06, 'wave': 0.02,
+        'colors': HAIR, 'lash': '#4a4340', 'rough': 0.75, 'cutoff': 0.25, 'shell': 'stub', 'beard_root': 0.75, 'beard_wave': 0.06, 'wave': 0.02,
         'shells': [{'field': lambda c: sk.scalp_field(c, recede=REC, temple=TEM) - 0.026 * (1 - lk.height(0.695, 0.735)(c)), 'length': lambda c: 0.0025 + 0.0035 * lk.height(0.73, 0.80)(c), 'layers': 2, 'soft': 0.010, 'dense': 0.34}],
         'cards': [
-            {'field': lambda c: np.minimum(sk.scalp_field(c, recede=REC, temple=TEM), c[:, 2] - 0.775), 'spacing': 0.0062, 'length': 0.0150, 'width': 0.0095, 'tries': 16000, 'flow': lk.forward, 'lift': 0.75, 'cells': ['straight'], 'segs': 1, 'mess': 0.14, 'clump': 0.35, 'roll': 0.35},
-            {'field': lambda c: sk.beard_field(c, -0.0035), 'spacing': 0.0043, 'length': lambda c: 0.0150 + 0.009 * smoothstep(-c[:, 2], -0.650, -0.622), 'width': 0.0105, 'flow': sk.beard_flow, 'lift': 0.26, 'cells': ['coarse'], 'segs': 1, 'curve': 0.5, 'mess': 0.25,
+            {'field': lambda c: np.minimum(sk.scalp_field(c, recede=REC, temple=TEM), c[:, 2] - 0.775), 'spacing': 0.0068, 'length': 0.0150, 'width': 0.0105, 'tries': 16000, 'flow': lk.forward, 'lift': 0.75, 'cells': ['straight'], 'segs': 1, 'mess': 0.14, 'clump': 0.35, 'roll': 0.35},
+            {'field': lambda c: sk.beard_field(c, -0.0035), 'spacing': 0.0043, 'length': lambda c: 0.0150 + 0.009 * smoothstep(-c[:, 2], -0.650, -0.622), 'width': 0.0130, 'flow': sk.beard_flow, 'lift': 0.26, 'cells': ['coarse'], 'segs': 1, 'curve': 0.5, 'mess': 0.25,
              'roll': 0.45, 'tries': 40000},
             {'field': lambda c: sk.moustache_field(c), 'spacing': 0.0028, 'length': 0.0140, 'width': 0.0075, 'flow': sk.beard_flow, 'lift': 0.30, 'cells': ['coarse'], 'segs': 1, 'curve': 0.8, 'mess': 0.16, 'gravity': 0.2},
             {'field': lk.brows(thick=0.72, shift=-0.0006, slope=-0.0014), 'spacing': 0.0036, 'length': 0.0110, 'width': 0.0048, 'flow': sk.brow_flow, 'lift': 0.38, 'cells': ['coarse'], 'segs': 1, 'roll': 0.3, 'mess': 0.24},
         ],
     },
-    'garments': [top({'neck_w': 0.072, 'front_drop': 0.120, 'back_drop': 0.075, 'arm_w': 0.090, 'arm_h': 0.122, 'bottom': 0.118, 'off': 0.0055, 'smooth': 10, 'inset': 0.020,
+    'garments': [top({'neck_w': 0.072, 'front_drop': 0.120, 'back_drop': 0.075, 'arm_w': 0.090, 'arm_h': 0.122, 'bottom': 0.130, 'off': 0.0055, 'smooth': 10, 'inset': 0.020,
                       'loose': lambda c: 0.006 * smoothstep(-c[:, 2], -0.42, -0.28), 'paint': cotton_top('#83858a', '#5a5c61')})],
-    'gloves': {'scale': 1.02, 'cuff': 0.125, 'fat': 1.05, 'accent': '#4a3020', 'trim': '#6d5138', 'panels': ('palm', 'thumb'), 'closure': 'tape', 'tape': '#8f9196', 'binding': '#5a4632', 'gloss': 0.50, 'scuff': 0.24, 'worn': 2.0, 'scuff_color': '#a08468',
+    'gloves': {'scale': 1.02, 'cuff': 0.125, 'fat': 1.05, 'accent': '#4a3020', 'trim': '#6d5138', 'panels': ('palm', 'thumb'), 'closure': 'tape', 'bead': 0.0034, 'tape': '#8f9196', 'binding': '#5a4632', 'gloss': 0.50, 'scuff': 0.24, 'worn': 2.0, 'scuff_color': '#a08468',
                'leather': '#d8d0c8', 'thread': '#cbb994', 'cuff_scale': 1.04},
     'trunks': {
         'waist': 0.590, 'hem': 0.355, 'full': 1.10, 'seed': 63, 'color': '#8b8d91', 'thread': '#5e6064', 'ease': 0.026, 'leg_ease': 0.030, 'bend': 0.5, 'mass': 0.35, 'extra': lk.fleece, 'hem_fold': 0.026, 'weave': 0.5,

@@ -10,9 +10,31 @@ from lib.cache import cached, digest
 from lib.core import BI, BONES, N_BODY, smoothstep, unit
 from lib.kit import cotton
 
-GLOVE = {'scale': 1.0, 'accent': '#141416', 'trim': '#f0ede4', 'panels': ('palm', 'thumb'), 'closure': 'tape', 'tape': '#ece7db', 'binding': '#ece7db', 'thread': '#f0ede4', 'gloss': 0.32, 'scuff': 0.10}
+GLOVE = {'scale': 1.0, 'accent': '#141416', 'trim': '#f0ede4', 'panels': ('palm', 'thumb'), 'closure': 'tape', 'bead': 0.0030, 'tape': '#ece7db', 'binding': '#ece7db', 'thread': '#f0ede4', 'gloss': 0.32, 'scuff': 0.10}
 SKIN = {'seed': 5, 'base': {'middleage_caucasian_male': 1.0}, 'tone': '#f0e4da', 'contrast': 0.9, 'muscle': 1.1, 'ripped': 0.9, 'redness': 0.12, 'flush': '#d08a74', 'veins': 1.1, 'sweat': 0.9, 'pores': 1.4,
         'hair_paint': [{'field': lk.limbs(0.8, 0.0), 'count': 26000, 'length': 0.011, 'flow': lk.down, 'color': '#5a4236', 'shade': 0.0, 'weight': 0.4, 'mess': 0.5, 'cover': 0.6}]}
+
+
+def close_end(p, a, y):
+    """Caps the open elbow, so nobody looks into a hollow arm."""
+    e = np.concatenate([p.t[:, [0, 1]], p.t[:, [1, 2]], p.t[:, [2, 0]]])
+    uv = np.concatenate([p.uv[:, [0, 1]], p.uv[:, [1, 2]], p.uv[:, [2, 0]]])
+    # Corners repeat along the texture seam, so match by place.
+    _, at = np.unique(np.round(p.v, 6), axis=0, return_inverse=True)
+    key = np.sort(at.ravel()[e], 1)
+    _, inv, cnt = np.unique(key, axis=0, return_inverse=True, return_counts=True)
+    rim = (cnt[inv.ravel()] == 1) & (((p.v[e].mean(1) - a) @ y) < 0.03)
+    e, uv = e[rim], uv[rim]
+    c = p.v[np.unique(e)].mean(0) - y * 0.022
+    p.v = np.vstack([p.v, c])
+    p.n = np.vstack([p.n, -y])
+    k = len(p.v) - 1
+    p.t = np.concatenate([p.t, np.stack([e[:, 1], e[:, 0], np.full(len(e), k)], 1)])
+    p.uv = np.concatenate([p.uv, np.stack([uv[:, 1], uv[:, 0], uv.mean(1)], 1)])
+    p.w = np.vstack([p.w, p.w[-1]])
+    p.src = np.zeros(len(p.t), int)
+    p.attrs = {}
+    return p
 
 
 def build(out, draft):
@@ -53,12 +75,12 @@ def build(out, draft):
     arm = full.subset(keep, 'Arm', morphs=[])
     for tol in (0.0002, 0.0002):
         arm = glb.refine(arm, tol)
+    arm = close_end(arm, a, y)
     arm.w = np.zeros((len(arm.v), len(BONES)))
-    arm.w[:, BI['lowerarm_l']] = 1
     bump = smoothstep((arm.v - a) @ y, L - 0.03, L + 0.01)
     arm.w[:, BI['hand_l']] = bump
     arm.w[:, BI['lowerarm_l']] = 1 - bump
-    gd = {**GLOVE, 'cuff_scale': 1.05}
+    gd = {**GLOVE, 'cuff_scale': 0.95}
     gp, gm = cached(f'glove_arms_{gsize}', digest(('sdf.py', 'solid.py', 'gloves.py'), sorted(gd.items())), lambda: gloves.build(gd, gsize, 3600, 0.0052))
     parts = []
     KB, KN, KO = (np.tile(np.array(c, np.float32), (512, 512, 1)) for c in ((0.5, 0.5, 0.5), (0.5, 0.5, 1), (1, 0.8, 0)))
@@ -70,7 +92,7 @@ def build(out, draft):
         k = smoothstep(gp.v[:, 1], -0.105, -0.025)
         g.w[:, BI[f'hand_{s}']], g.w[:, BI[f'lowerarm_{s}']] = k, 1 - k
         parts.append(g)
-    wr = kit.sleeve(h, a, b, 0.50, 0.70, 0.0025, (0, 0, 1, 0.25), ['lowerarm_l', 'hand_l'], 3, 32)
+    wr = kit.sleeve(h, a, b, 0.47, 0.70, 0.0040, (0, 0, 1, 0.25), ['lowerarm_l', 'hand_l'], 3, 32)
     kit.paint_band_part(wr, 512, cotton('#e9e3d4', wrap=True))(KB, KN, KO, np.ones(len(wr.v)))
     wraps = [wr, kit.mirror(wr)]
     w = glb.Writer()

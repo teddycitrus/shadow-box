@@ -39,6 +39,8 @@ class Glove:
         seam = np.zeros(len(p), F)
         core = np.zeros(len(p), F)
         near = np.full(len(p), 9, F)
+        # Padding domes across its width; without this the knuckle face reflects like a flat board.
+        dome = 0.0050 * np.cos(np.clip(np.abs(x) / 0.062, 0, 1) * (math.pi / 2)) - 0.0022
         P = self.pad if path is None else path
         for a, b in zip(P[:-1], P[1:]):
             ab = b[:2] - a[:2]
@@ -47,7 +49,7 @@ class Glove:
             e = yz - c[:, :2]
             dyz = np.hypot(e[:, 0], e[:, 1])
             dx = np.maximum(np.abs(x - c[:, 4]) - c[:, 3], 0)
-            d = np.hypot(dx, dyz) - c[:, 2]
+            d = np.hypot(dx, dyz) - c[:, 2] - dome
             nr = np.array([-ab[1], ab[0]]) / np.linalg.norm(ab)
             raw = d
             m = raw < near
@@ -84,7 +86,7 @@ class Glove:
         d = sdf.smax(d, p[:, 1] - 0.03, 0.02)
         d = sdf.smax(d, self.end - p[:, 1], 0.006)
         # Rolled binding at the opening.
-        d = sdf.smin(d, np.hypot(r - R + 0.0025, p[:, 1] - self.end - 0.0055) - 0.0050, 0.003)
+        d = sdf.smin(d, np.hypot(r - R + 0.0025, p[:, 1] - self.end - 0.0055) - self.d.get('bead', 0.0050), 0.003)
         hole = np.maximum(r - R + 0.0085, p[:, 1] - (self.end + 0.035))
         return sdf.smax(d, -hole, 0.003)
 
@@ -285,7 +287,7 @@ class Glove:
         bind = smoothstep(self.end + 0.0125 - y, -0.0006, 0.0006) * ~on_th
         paint_in(bind, srgb(g.get('binding', g['trim'])), g.get('trim_tint', 0.0), 0.5)
         h -= 0.0008 * np.exp(-((y - self.end - 0.0128) / 0.0009) ** 2)
-        inner = (n[:, 0] * x + n[:, 2] * z < 0) & (y < self.end + 0.045)
+        inner = (n[:, 0] * x + n[:, 2] * z < 0) & (y < self.end + 0.045) & (np.hypot(x, z / 0.90) < R - 0.0035)
         paint_in(inner.astype(F), srgb('#26201f'), 0.0, 0.9)
         rough = np.clip(rough, 0.16, 0.95)
         return dict(h=h * self.k, col=np.clip(col, 0.004, 1), mask=np.clip(mask, 0, 1), rough=rough)

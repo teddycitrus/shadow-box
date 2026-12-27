@@ -122,22 +122,23 @@ def hair_tie(h, S, full, KIT, size):
 
 FIGHTER = {
     'id': 'okafor', 'seed': 51, 'height': 1.81,
+    'refine': 0.0009, 'refine_body': 0.0018,
     'macro': {'gender': 0.0, 'age': 0.47, 'muscle': 0.86, 'weight': 0.43, 'height': 0.72, 'proportions': 0.85, 'cupsize': 0.30, 'firmness': 0.9, 'race': {'african': 1.0}},
     'targets': {
         'head-oval': 0.4, 'chin-jaw-drop-incr': 0.15, 'chin-width-decr': 0.4, 'chin-prominent-incr': 0.2, '*-cheek-bones-incr': 0.75, '*-cheek-volume-decr': 0.35, 'nose-scale-horiz-incr': 0.1, 'nose-width2-decr': 0.2, 'mouth-scale-horiz-incr': 0.2,
-        'mouth-lowerlip-volume-incr': 0.2, '*-eye-corner2-up': 0.3, '*-eye-height2-decr': 0.35, '*-eye-height1-decr': 0.2, 'eyebrows-trans-down': 0.25, 'chin-bones-decr': 0.3, 'nose-volume-decr': 0.25, 'neck-scale-vert-incr': 0.3, 'neck-scale-horiz-incr': 0.1, 'forehead-trans-backward': 0.2,
+        'mouth-lowerlip-volume-incr': 0.2, '*-eye-corner2-up': 0.3, '*-eye-height2-decr': 0.75, '*-eye-height1-decr': 0.5, '*-eye-height3-decr': 0.5, 'eyebrows-trans-down': 0.6, 'chin-bones-decr': 0.3, 'nose-volume-decr': 0.25, 'neck-scale-vert-incr': 0.3, 'neck-scale-horiz-incr': 0.1, 'forehead-trans-backward': 0.2,
         'torso-vshape-incr': 0.65, 'torso-scale-horiz-incr': 0.35, 'torso-muscle-dorsi-incr': 0.45, '*-upperarm-shoulder-muscle-incr': 0.75, '*-upperarm-muscle-incr': 0.6, '*-lowerarm-muscle-incr': 0.6, 'stomach-tone-incr': 1.0, 'hip-scale-horiz-decr': 0.35,
         '*-upperleg-muscle-incr': 0.6, '*-lowerleg-muscle-incr': 0.7, 'buttocks-volume-decr': 0.2,
     },
     'skin': {
         'seed': 51, 'base': {'young_african_female': 1.0}, 'tone': '#5f3b28', 'contrast': 0.85, 'muscle': 0.8, 'ripped': 0.7,
         'redness': 0.14, 'flush': '#7a3524', 'lips': '#6d3a37', 'lip_amount': 0.6, 'nipple': '#3a201a', 'socket': '#7a4a40', 'eye_shadow': 0.55, 'veins': 0.6, 'sweat': 0.8, 'photo_relief': 0.5, 'pores': 0.6,
-        'eyes': {'iris': '#22110a', 'inner': '#3f2212', 'sclera': '#e6dace', 'red': 0.2},
+        'eyes': {'iris': '#22110a', 'inner': '#3f2212', 'sclera': '#cfc2b5', 'red': 0.2},
         'mouthguard': {'color': '#ff8a1f', 'stripe': '#5b2a9d'},
         'scars': [{'pts': [(-0.052, -0.128, 0.713), (-0.047, -0.133, 0.707)], 'r': 0.0008, 'color': '#94664c', 'k': 0.5}],
         'hair_paint': [
             {'field': hairline, 'count': 90000, 'length': 0.004, 'flow': lk.back, 'color': '#0b0706', 'shade': 0.80, 'weight': 0.8, 'mess': 0.2},
-            {'field': lk.brows(thick=0.66, arch=0.0017, shift=0.0004, slope=0.0016), 'count': 3128, 'length': 0.0056, 'flow': sk.brow_flow, 'color': '#0a0706', 'shade': 0.16, 'weight': 0.75, 'tones': (0.7, 1.0, 1.9), 'mess': 0.10},
+            {'field': lk.brows(thick=0.66, arch=0.0004, shift=-0.0004, slope=0.0010), 'count': 3128, 'length': 0.0056, 'flow': sk.brow_flow, 'color': '#0a0706', 'shade': 0.16, 'weight': 0.75, 'tones': (0.7, 1.0, 1.9), 'mess': 0.10},
         ],
     },
     'hair': {'colors': ['#120c0a', '#1b1310', '#0c0807'], 'lash': '#050303', 'lash_len': 0.85, 'rough': 0.55, 'braid_thread': '#8f6a2c', 'custom': [braids]},

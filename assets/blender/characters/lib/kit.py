@@ -299,8 +299,9 @@ def mirror(p):
     return r
 
 
-def sleeve(h, a, b, t0, t1, off, box, allow, rows=3, seg=18, tree=None, flare=0.0, name='Sleeve', roll=0.0025):
-    """A band around a limb from a to b between the fractions t0 and t1, `off` metres above the skin."""
+def sleeve(h, a, b, t0, t1, off, box, allow, rows=3, seg=18, tree=None, flare=0.0, name='Sleeve', tuck=None):
+    """A band around a limb from a to b between the fractions t0 and t1, `off` metres above the skin.
+    From the fraction `tuck` on it lies flat, so it disappears into the boot."""
     if tree is None:
         w = h.weights[:N_BODY][:, [BI[x] for x in allow]].sum(1)
         ok = w > 0.35
@@ -312,6 +313,8 @@ def sleeve(h, a, b, t0, t1, off, box, allow, rows=3, seg=18, tree=None, flare=0.
     L = np.linalg.norm(b - a)
     v, uv = [], []
     ts = np.linspace(t0, t1, rows)
+    if tuck is not None and t0 < tuck < t1:
+        ts = np.unique(np.concatenate([np.linspace(t0, tuck, max(rows - 1, 2)), [tuck + 0.012, t1]]))
     ts = np.concatenate([[t0], ts, [t1]])
     for i, t in enumerate(ts):
         end = i in (0, len(ts) - 1)
@@ -321,7 +324,7 @@ def sleeve(h, a, b, t0, t1, off, box, allow, rows=3, seg=18, tree=None, flare=0.
             o = a + (b - a) * t
             hit = tree.ray_cast(Vector(o), Vector(d), 0.2)
             r = hit[3] if hit[3] is not None else 0.05
-            r = r + (off if not end else -0.002) + flare * (t - t0) / (t1 - t0)
+            r = r + (off if not end else -0.002) * (0.15 if tuck is not None and t > tuck and not end else 1) + flare * (t - t0) / (t1 - t0)
             v.append(o + d * r)
             uv.append((box[0] + (box[2] - box[0]) * k / seg, box[1] + (box[3] - box[1]) * i / (len(ts) - 1)))
     m = seg + 1

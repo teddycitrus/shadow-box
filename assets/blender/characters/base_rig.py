@@ -7,6 +7,7 @@ import os
 import sys
 import bpy
 import numpy as np
+sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import core, sdf
 
