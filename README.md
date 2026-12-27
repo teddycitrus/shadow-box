@@ -256,11 +256,11 @@ Measured on recordings of eight people: the owner's sessions and drills, and pub
 
 | What | Score |
 | --- | --- |
-| The owner's latest rounds, as played, 62 s | 37 of 37 clear punches found, 7 false strikes a minute |
-| Punches of strangers, joints and network together | 114 of 130 found, 35 false strikes a minute |
+| The owner's latest rounds, as played, 62 s | 37 of 37 clear punches found, 4 false strikes a minute |
+| Punches of strangers, joints and network together | 114 of 130 found, 34 false strikes a minute |
 | The owner's fights | 59 of 60 found, 4 false strikes a minute |
 | The owner's drills | 38 of 39 found, 3 false strikes a minute |
-| People who wave, talk or weave and never punch | 16 false strikes a minute |
+| People who wave, talk or weave and never punch | 13 false strikes a minute |
 | Ducks and slips of strangers | 16 of 16 seen, 66 ms after they begin (median) |
 | Time of detection | 120 ms before the arm is fully out (median) |
 | Straight, hook or uppercut, as named during play | 124 of 164 (strangers 81 of 112, owner 43 of 52) |

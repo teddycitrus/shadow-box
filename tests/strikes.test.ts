@@ -134,7 +134,7 @@ describe('rounds played with the whole detector', () => {
     }
     expect(missed).toBe(0);
     // 16 before the detector knew where the guard is.
-    expect(extra / (seconds / 60)).toBeLessThan(8);
+    expect(extra / (seconds / 60)).toBeLessThan(5);
     expect(early.sort((a, b) => a - b)[early.length >> 1]).toBeGreaterThan(90);
   });
 });

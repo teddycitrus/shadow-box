@@ -36,6 +36,8 @@ export const STRIKE = {
   pairRatio: 0.55 as number,
   /** No hand strikes twice within this time; the fastest double on record is 233 ms apart. */
   refractoryMs: 220 as number,
+  /** A hand the camera can hardly make out (confidence below this over the stroke) jumps about; it needs the network at guardNet. */
+  seenMin: 0.3 as number,
   /** Longer than this without a frame and the stroke starts over. */
   maxGapMs: 260 as number,
   /**
@@ -74,6 +76,8 @@ interface HandTrack {
   /** Highest reading of the last few frames, and whether the network may call the next strike. */
   net: number[];
   armed: boolean;
+  /** Confidence in the wrist over the last few frames. */
+  seen: number;
 }
 
 export interface Strike {
@@ -88,7 +92,7 @@ export interface Strike {
   speed: number;
 }
 
-const newHand = (): HandTrack => ({ buf: [], home: null, from: null, top: 0, spent: false, lastFire: -Infinity, net: [], armed: true });
+const newHand = (): HandTrack => ({ buf: [], home: null, from: null, top: 0, spent: false, lastFire: -Infinity, net: [], armed: true, seen: 1 });
 
 /**
  * Finds the moment a hand is thrown, from the joints and, when there is a picture, from what the
@@ -148,6 +152,7 @@ export class StrikeDetector {
       const s = this.judge(hand) ?? (sure ? this.called(hand) : null);
       if (!s || s.t - h.lastFire < c.refractoryMs) continue;
       if (p !== undefined && Math.max(...h.net) < c.netNone) continue;
+      if (p !== undefined && h.seen < c.seenMin && Math.max(...h.net) < c.guardNet) continue;
       h.spent = true;
       h.armed = false;
       h.lastFire = s.t;
@@ -170,6 +175,7 @@ export class StrikeDetector {
     const w = f.p[ARM[hand].wrist];
     const sx = hand === 'left' ? -1 : 1;
     const s: Sample = { t: f.t, x: (sx * (w.x - this.neck!.x)) / this.sw, y: -(w.y - this.neck!.y) / this.sw };
+    h.seen += (w.c - h.seen) * 0.4;
     const prev = h.buf.at(-1);
     h.buf.push(s);
     if (h.buf.length > 24) h.buf.shift();
