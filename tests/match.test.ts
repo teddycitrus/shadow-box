@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Match } from '../shared/match.ts';
 import { RULES } from '../shared/rules.ts';
 import { NEUTRAL, type Body, type LandEvent, type MatchEvent, type Punch } from '../shared/types.ts';
-import { decodeOff } from '../shared/wire.ts';
+import { decodeOff, decodeSwing } from '../shared/wire.ts';
 
 const upper: Punch = { type: 'rightUppercut', hand: 'right', target: 'head' };
 const jab: Punch = { type: 'jab', hand: 'left', target: 'body' };
@@ -328,5 +328,7 @@ describe('a punch that says where the fist went', () => {
     expect(decodeOff({ x: 1e9, y: 'a' })).toEqual({ off: { x: 3, y: 0 } });
     expect(decodeOff(null)).toEqual({});
     expect(decodeOff('x')).toEqual({});
+    expect(decodeSwing([9, -0.456, 1e9])).toEqual({ swing: [3, -0.46, 40] });
+    for (const bad of [null, 'x', [1, 2], [1, NaN, 3], [1, 'a', 3]]) expect(decodeSwing(bad)).toEqual({});
   });
 });

@@ -1,4 +1,5 @@
 import type { FighterId } from '../../../shared/roster.ts';
+import { punchKind } from '../../../shared/rules.ts';
 import type { Hand, Punch, Zone } from '../../../shared/types.ts';
 import table from './clips.json';
 
@@ -207,6 +208,20 @@ export class PunchWarp {
     const w = (u3 - 2 * u2 + u) * this.m0 + (3 * u2 - 2 * u3) + (u3 - u2) * this.m1;
     return this.from + (this.impact - this.from) * w;
   }
+}
+
+/** What the clips of each kind already show, in the measure of Punch.swing: toward the midline and up. */
+const TYPICAL = { jab: [0.3, 0.35], cross: [0.35, 0.35], hook: [1.1, 0.25], uppercut: [0.25, 1.2] } as const;
+
+/**
+ * What a person's own swing adds to the clip: how much wider or lower the glove travels (metres
+ * outward and up at the middle of the way), and how quickly the arm comes back. Nothing for bots.
+ */
+export function swingOf(p: Punch): { bow: readonly [number, number]; back: number } {
+  if (!p.swing) return { bow: [0, 0], back: 1 };
+  const [dx, dy, speed] = p.swing, [x, y] = TYPICAL[punchKind(p.type)];
+  const lim = (v: number, m: number) => Math.max(-m, Math.min(m, v));
+  return { bow: [lim((dx - x) * 0.16, 0.13), lim((y - dy) * 0.12, 0.12)], back: 0.85 + 0.35 * Math.max(0, Math.min(1, (speed - 6) / 14)) };
 }
 
 /** Where in the clip a punch with no wind-up starts, given how long it has until impact. */

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { BodyFrame } from '../client/src/tracking/keypoints.ts';
 import { StrikeDetector } from '../client/src/tracking/strike.ts';
+import { BodyReader, measureStance } from '../client/src/tracking/reader.ts';
+import { RULES } from '../shared/rules.ts';
 import { recorded, type Clip } from '../scripts/strike-data.ts';
 import { replay, score } from '../scripts/eval-strikes.ts';
 import { frame, SW, type Pose, type Throw } from './synthetic.ts';
@@ -79,6 +81,25 @@ describe('recorded player', () => {
     const r = total(clips.filter((c) => c.group === 'fixture'));
     expect(r.n).toBe(39);
     expect(r.hit / r.n).toBeGreaterThan(0.85);
+  });
+  it('sees every duck and slip of the drills, well before a punch could land', () => {
+    for (const [name, count] of [['duck', 4], ['slip-left', 3], ['slip-right', 5]] as const) {
+      const c = clips.find((x) => x.name === name)!, r = new BodyReader(measureStance(c.frames.slice(5, 25)));
+      // As a share of what the rules ask for.
+      const far = c.frames.map((f) => {
+        const { x, y } = r.update(f).body;
+        return { t: f.t, k: name === 'duck' ? y / RULES.duckDistance : (name === 'slip-left' ? x : -x) / RULES.slipDistance };
+      });
+      const took: number[] = [];
+      let began = 0, out = false;
+      far.forEach((q, i) => {
+        if (i && far[i - 1].k < 0.25 && q.k >= 0.25) began = q.t;
+        if (!out && q.k >= 1) took.push(q.t - began);
+        out = q.k >= (out ? 0.4 : 1);
+      });
+      expect(took.length, name).toBe(count);
+      expect(took.sort((a, b) => a - b)[took.length >> 1], name).toBeLessThan(150);
+    }
   });
   // The play sessions are not in the repository; this runs where they exist.
   it.skipIf(!clips.some((c) => c.group === 'play'))('finds at least 95% of the punches in real play sessions', () => {

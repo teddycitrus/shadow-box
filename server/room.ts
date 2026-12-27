@@ -1,7 +1,7 @@
 import { Match } from '../shared/match.ts';
 import { RULES } from '../shared/rules.ts';
 import { FIGHTER_IDS, type FighterId } from '../shared/roster.ts';
-import { decodeBody, decodeOff, encodeBody, encodeSnapshot, snapshotKey } from '../shared/wire.ts';
+import { decodeBody, decodeOff, decodeSwing, encodeBody, encodeSnapshot, snapshotKey } from '../shared/wire.ts';
 import {
   other,
   type ClientMsg, type LobbyPlayer, type ServerMsg, type Slot, type Stance, type WireBody,
@@ -142,7 +142,7 @@ export class Room {
       }
       case 'punch':
         if (!PUNCHES.has(m.punch?.type)) return;
-        this.match?.punch(slot, { type: m.punch.type, hand: m.punch.hand === 'left' ? 'left' : 'right', target: m.punch.target === 'body' ? 'body' : 'head', ...decodeOff(m.punch.off) }, Number(m.at) || now, now);
+        this.match?.punch(slot, { type: m.punch.type, hand: m.punch.hand === 'left' ? 'left' : 'right', target: m.punch.target === 'body' ? 'body' : 'head', ...decodeOff(m.punch.off), ...decodeSwing(m.punch.swing) }, Number(m.at) || now, now);
         this.flush();
         break;
       case 'ready':

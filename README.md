@@ -179,7 +179,7 @@ sequenceDiagram
   Note over BR: 80 ms later: a name, and where the fist went
   BR->>AV: punch and fist
   Note over AV: what does the fist go at,<br/>as the opponent looks right now?
-  AV->>M: punch, when it was seen, how far off the head it went
+  AV->>M: punch, when it was seen, how far off the head<br/>it went, how it was swung
   M-->>AV: throw, lands in 300 to 330 ms
   M-->>DV: throw, glove flies at where the head is
   DV->>M: head positions, 30 times a second
@@ -221,6 +221,7 @@ The gloves are never a played animation when a camera is watching:
 1. **Depth from bone lengths** (`arms3d.ts`). An upper arm and a forearm do not change length, so how short they look in the picture says how much they point at the camera. That gives elbow and wrist in 3D from the flat joints.
 2. **Home or out** (`arm-look.ts`). A hand that is not thrown or clearly stretched out is at home, and the glove is held in guard. Where people let their hands wander between punches says nothing, and showing it looks restless. The rules use the same answer, so gloves that look up do block.
 3. **A human arm** (`live-arm.ts`). Two bones of fixed length on a shoulder that turns as far as a shoulder turns. All input goes through six numbers (reach, two directions, elbow, forearm twist, shoulder), each kept within what a person can do and moved without kinks, so noise can neither stretch nor bend the arm wrongly. Direction, swing, speed and elbow of a punch come from the player's own movement. What the arm is too short for, a step forward of up to 13 cm covers.
+   Online the others see a full-body punch of your fighter that lands where and when yours does, on a path as wide or tight as you swung it.
 4. **Height reference.** The lean of the screen, the lens and the height of the camera are unknown, so three punches at the opponent's face set what "face height" means for this player. They have to agree with each other. Later face punches refine it; body punches cannot move it.
 5. **What a fist hits** (`aim.ts`). High is the head, low the body. An opponent who stands still is always met. One who has slipped or ducked is met by a fist that goes closer to where the head is than to where it was.
 
@@ -259,6 +260,7 @@ Measured on recordings of eight people: the owner's sessions and drills, and pub
 | The owner's fights | 59 of 60 found, 4 false strikes a minute |
 | The owner's drills | 38 of 39 found, 4 false strikes a minute |
 | People who wave, talk or weave and never punch | 19 false strikes a minute |
+| Ducks and slips of strangers | 16 of 16 seen, 66 ms after they begin (median) |
 | Time of detection | 120 ms before the arm is fully out (median) |
 | Straight, hook or uppercut, as named during play | 124 of 164 (strangers 81 of 112, owner 43 of 52) |
 | Head or body, from the fist alone (one person, eight clips) | 29 of 31 |

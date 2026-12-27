@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   BONE, BONES, CLIPS, HEAVY, PARENT, PUNCH_GROUPS, PunchWarp, STYLES, TWIN, VariantPicker, hitGroup, lettersOf, makePose, parseClips, punchGroup,
   quickStart, sampleClip, variantsOf, type ClipLibrary,
@@ -252,6 +252,33 @@ describe('fighter', () => {
         f.knuckles(hand, glove);
         expect(glove.distanceTo(at), `${id} ${type} ${target}`).toBeLessThan(0.06);
         expect(glove.distanceTo(before) / 0.005, `${id} ${type} ${target} speed`).toBeGreaterThan(3);
+      }
+    }
+  });
+
+  it('swings the way the person did, and still lands on the same spot', () => {
+    for (const id of FIGHTER_IDS) {
+      // The same variant of the clip each time, so only the swing differs.
+      const path = (type: PunchType, hand: Hand, swing?: Punch['swing']) => {
+        const dice = vi.spyOn(Math, 'random').mockReturnValue(0.4);
+        const f = make(id), pts: THREE.Vector3[] = [];
+        run(f, 1);
+        at.set(0, 1.55, 1.05);
+        f.punch({ type, hand, target: 'head', swing }, 200, at);
+        for (let i = 0; i < 40; i++) {
+          f.update(0.005);
+          pts.push(f.knuckles(hand, new THREE.Vector3()).clone());
+        }
+        dice.mockRestore();
+        return pts;
+      };
+      for (const [type, hand, out] of [['leftHook', 'left', 1], ['rightHook', 'right', -1]] as const) {
+        const tight = path(type, hand, [0.5, 0.25, 12]), wide = path(type, hand, [2, 0.25, 12]), plain = path(type, hand);
+        const apart = wide.map((p, i) => out * (p.x - tight[i].x));
+        expect(Math.max(...apart), `${id} ${type}`).toBeGreaterThan(0.1);
+        for (const p of [tight, wide, plain]) expect(p.at(-1)!.distanceTo(at), `${id} ${type}`).toBeLessThan(0.06);
+        // No kink where the bow comes in: at most half again what the clip alone does in 5 ms.
+        for (const p of [tight, wide]) for (let i = 1; i < p.length; i++) expect(p[i].distanceTo(p[i - 1]), `${id} ${type} ${i}`).toBeLessThan(0.09);
       }
     }
   });

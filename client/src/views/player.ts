@@ -145,7 +145,7 @@ export function startPlayer(app: HTMLElement, link: MatchLink, input: InputSourc
     arms.settle(p.hand, p.type, spot);
     // What is going to land stays on its spot while they move; a miss passes where they were.
     glued[p.hand] = a.miss ? null : { target: a.target, from: spot.clone().sub(centre(a.target)) };
-    return { ...punch, target: a.target, off: a.off };
+    return { ...punch, target: a.target, off: a.off, ...(p.swing ? { swing: [p.swing[0], p.swing[1], p.speed] as Punch['swing'] } : {}) };
   }
 
   input.onTick = (t) => {

@@ -29,6 +29,13 @@ export function decodeOff(o: unknown): { off?: { x: number; y: number } } {
   return { off: { x: n(x), y: n(y) } };
 }
 
+/** How a punch was swung, kept in range, or nothing when it is missing or broken. */
+export function decodeSwing(o: unknown): { swing?: [number, number, number] } {
+  if (!Array.isArray(o) || o.length !== 3 || !o.every((v) => Number.isFinite(v))) return {};
+  const n = (v: number, m: number) => Math.round(Math.max(-m, Math.min(m, v)) * 100) / 100;
+  return { swing: [n(o[0], 3), n(o[1], 3), n(o[2], 40)] };
+}
+
 /** Numbers per fighter in a WireSnapshot. */
 const FIGHTER_LEN = 9;
 /** Offset of the result fields: phase, paused, round, clock, then two fighters. */

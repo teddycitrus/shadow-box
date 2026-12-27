@@ -19,6 +19,8 @@ export interface Thrown {
   fist: P3 | null;
   /** Head or body, for a key press. */
   target: Target;
+  /** Travel toward the midline and up in shoulder widths, for a tracked arm. */
+  swing: [dx: number, dy: number] | null;
 }
 
 /** A hand that just left for a punch, before it has a name. */
@@ -162,7 +164,7 @@ export class CameraInput implements InputSource {
     const launched = r.strikes.map((s): Launched => ({ hand: s.hand, dx: s.dx, dy: s.dy, speed: s.speed, fist: this.solver.peek(s.hand, s.startT), target: 'head' }));
     const punches = this.namer.update(f, at, r.strikes, this.reader.strikes.scale).map(({ strike, kind }): Thrown => ({
       type: punchType(kind, strike.hand, this.stance), hand: strike.hand, target: 'head', at: strike.t, speed: strike.speed,
-      fist: this.solver.fist(strike.hand, strike.startT),
+      fist: this.solver.fist(strike.hand, strike.startT), swing: [strike.dx, strike.dy],
     }));
     for (const p of punches) this.log?.mark(f.t, 'punch', p);
     this.onTick({ t: f.t, body: { ...r.body, guard }, handsUp: r.body.guard !== 'none', launched, punches, arms });
@@ -244,7 +246,7 @@ export class KeyInput implements InputSource {
     const now = performance.now();
     if (now < this.free[hand]) return;
     this.free[hand] = now + 220;
-    this.queue.push({ type, hand, target: this.low ? 'body' : 'head', at: now, speed: 12, fist: null });
+    this.queue.push({ type, hand, target: this.low ? 'body' : 'head', at: now, speed: 12, fist: null, swing: null });
     this.out = now;
   }
 

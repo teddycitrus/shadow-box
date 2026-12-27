@@ -42,6 +42,11 @@ export interface Punch {
    * shoulder widths (x toward the defender's own left, y down). Left out when nobody measured it.
    */
   off?: { x: number; y: number };
+  /**
+   * How a camera player really swung: travel toward the midline and up in shoulder widths, and the
+   * speed in shoulder widths per second. Only for the eyes of the others; the rules never look at it.
+   */
+  swing?: [dx: number, dy: number, speed: number];
 }
 
 export type FighterStatus = 'up' | 'down' | 'gettingUp';

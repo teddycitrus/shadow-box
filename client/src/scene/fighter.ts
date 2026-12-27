@@ -4,7 +4,7 @@ import { ROSTER } from '../../../shared/roster.ts';
 import type { Punch, Zone } from '../../../shared/types.ts';
 import { FRESH, type Condition, type Corner, type Fighter3D, type HitReaction, type VisibleDefense } from './contracts.ts';
 import {
-  BONE, BONES, CLIP_HIP, HEAVY, NB, PARENT, PunchWarp, STYLES, VariantPicker, copyPose, hitGroup, makePose, parseClips, punchGroup,
+  BONE, BONES, CLIP_HIP, HEAVY, NB, PARENT, PunchWarp, STYLES, VariantPicker, copyPose, hitGroup, makePose, parseClips, punchGroup, swingOf,
   quickStart, sampleClip, type Clip, type ClipLibrary, type FighterStyle, type Pose,
 } from './fighter-anim.ts';
 import { GLOVE_TINT, loadFighter, type FighterModel } from './fighter-assets.ts';
@@ -186,6 +186,8 @@ export class RiggedFighter implements Fighter3D {
   /** Way the glove still has to go at impact, split into what the hips and what the arm cover. */
   private lunge = new Float32Array(3);
   private armD = new Float32Array(3);
+  /** How far the glove swings out and up on its way, on top of the clip, metres. */
+  private swing: readonly [number, number] = [0, 0];
   /** The hips' and the feet's share as it is now; follows the plan and runs out softly when a punch is cut short. */
   private hip = new Float32Array(3);
   private stepped = new Float32Array(3);
@@ -306,7 +308,9 @@ export class RiggedFighter implements Fighter3D {
       this.play('punch', clip, 0.07);
     }
     this.punchSide = this.sideOf(punch);
-    this.warp.set(from, clip.impact!, travel, this.style.speed * (1 - 0.28 * this.cond.tired));
+    const own = swingOf(punch);
+    this.swing = own.bow;
+    this.warp.set(from, clip.impact!, travel, this.style.speed * own.back * (1 - 0.28 * this.cond.tired));
     this.travel = travel;
     this.snarl = 1;
     this.aim(clip, target);
@@ -1052,7 +1056,8 @@ export class RiggedFighter implements Fighter3D {
       const busy = this.floored() || (i === this.punchSide && own);
       this.held[i] = ease(this.held[i], busy ? 0 : 1, 14, dt);
       if (this.held[i] > 0.01) this.byTheFace(i, this.held[i]);
-      if (armK > 0.001 && i === this.punchSide) this.reach(i, armK);
+      // A person's swing shapes the whole way, the correction toward the target only its end.
+      if (i === this.punchSide && (armK > 0.001 || this.swinging)) this.reach(i, armK);
     }
 
     // Legs: ankles are given, the knees follow.
@@ -1102,6 +1107,11 @@ export class RiggedFighter implements Fighter3D {
     this.gazePitch = ease(this.gazePitch, pitch, 12, dt);
   }
 
+  /** On the way to the target with a swing of its own. */
+  private get swinging(): boolean {
+    return this.act?.kind === 'punch' && this.act.t < this.travel && (this.swing[0] !== 0 || this.swing[1] !== 0);
+  }
+
   /** Bends one arm so that the glove covers the rest of the way to the target. */
   private reach(i: number, k: number): void {
     const { P, v, armD } = this;
@@ -1109,6 +1119,12 @@ export class RiggedFighter implements Fighter3D {
     this.knuckleAt(i, v, 3);
     // The clip's own path, shifted by what was missing at impact, so the glove arrives at full speed.
     for (let j = 0; j < 3; j++) v[3 + j] += (armD[j] + this.lunge[j] - this.hip[j]) * k;
+    // The way there bows as the person behind him swung it; start and target stay where they are.
+    if (this.swinging) {
+      const bow = Math.sin(Math.PI * smooth(this.act!.t / this.travel, 0, 1));
+      v[3] += SIDES[i].sx * this.swing[0] * bow;
+      v[4] += this.swing[1] * bow;
+    }
     v[3] -= this.extra[0] * k;
     v[4] += (this.sunk - this.extra[1]) * k;
     for (let it = 0; it < 3; it++) {
