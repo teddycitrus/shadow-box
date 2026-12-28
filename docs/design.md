@@ -35,6 +35,7 @@ Shared decisions for detection, rules, fighters, animation, arenas and feel. Rea
 
 - `t0` strike detected (during extension, before full reach). `t0 + travel` impact. Travel by kind: jab 130 ms, cross 140, hook and uppercut 160; 170 ms more between two camera players. The defender is warned when the hand leaves, not when the punch has its name; that is 100 ms more to react in.
 - Bot punches have a wind-up before `t0` that differs by fighter and punch, readable from the body.
+- Measured in practice on a recorded round of the owner (23 punches that took health), from the camera frame that showed the punch, medians: heard after 171 ms, result on screen after 195 ms. The glove is then 0.21 m from the middle of the head.
 
 ## Fighters
 
