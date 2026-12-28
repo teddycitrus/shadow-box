@@ -42,12 +42,23 @@ export const STRIKE = {
   maxGapMs: 260 as number,
   /**
    * The strike network's say (see strike-net.ts). At netSure it calls a strike by itself, once
-   * until it has dropped below netRearm. Below netNone it sees no arm moving at all, and a stroke
-   * found from the joints alone is a tracking glitch.
+   * until it has dropped below netRearm.
    */
   netSure: 0.65 as number,
   netRearm: 0.35 as number,
-  netNone: 0.15 as number,
+  /**
+   * A stroke counts while the network sees a punch: at least netNow on the picture that completes the
+   * stroke, or within netWaitMs of it. What it saw before belongs to the punch before; an arm on its
+   * way back looked like a second punch for that reason.
+   */
+  netNow: 0.4 as number,
+  netWaitMs: 70 as number,
+  /**
+   * And while the arm really moves: wrist or elbow this fast (sw per second) over a tenth of a second.
+   * The network also likes an arm that is slowly stretched out, which is not a punch.
+   */
+  minPace: 3.4 as number,
+  paceMs: 80 as number,
   /** With the network at least this much in favour, a stroke needs only softShare of the travel and speed. */
   netLikely: 0.3 as number,
   softShare: 0.7 as number,
@@ -78,6 +89,10 @@ interface HandTrack {
   armed: boolean;
   /** Confidence in the wrist over the last few frames. */
   seen: number;
+  /** A stroke the network has not agreed to yet. */
+  held: Strike | null;
+  /** Elbow in the frame of the samples in buf, for the pace. */
+  elbows: Sample[];
 }
 
 export interface Strike {
@@ -92,7 +107,7 @@ export interface Strike {
   speed: number;
 }
 
-const newHand = (): HandTrack => ({ buf: [], home: null, from: null, top: 0, spent: false, lastFire: -Infinity, net: [], armed: true, seen: 1 });
+const newHand = (): HandTrack => ({ buf: [], home: null, from: null, top: 0, spent: false, lastFire: -Infinity, net: [], armed: true, seen: 1, held: null, elbows: [] });
 
 /**
  * Finds the moment a hand is thrown, from the joints and, when there is a picture, from what the
@@ -149,12 +164,20 @@ export class StrikeDetector {
         if (p < c.netRearm) h.armed = true;
       }
       const sure = p !== undefined && h.armed && p >= c.netSure;
-      const s = this.judge(hand) ?? (sure ? this.called(hand) : null);
+      let s = this.judge(hand) ?? (sure ? this.called(hand) : null);
+      if (p !== undefined) {
+        if (h.held && f.t - h.held.t > c.netWaitMs) h.held = null;
+        const now = p >= c.netNow && this.pace(hand) >= c.minPace;
+        if (s && !now) {
+          h.held ??= s;
+          s = null;
+        } else if (h.held && now) s = { ...(s ?? h.held), t: f.t, startT: h.held.startT };
+      }
       if (!s || s.t - h.lastFire < c.refractoryMs) continue;
-      if (p !== undefined && Math.max(...h.net) < c.netNone) continue;
       if (p !== undefined && h.seen < c.seenMin && Math.max(...h.net) < c.guardNet) continue;
       h.spent = true;
       h.armed = false;
+      h.held = null;
       h.lastFire = s.t;
       out.push(s);
     }
@@ -169,6 +192,17 @@ export class StrikeDetector {
     return { hand, t: s.t, startT: from.t, dx: s.x - from.x, dy: s.y - from.y, speed: Math.max(h.top, 8) };
   }
 
+  /** Fastest tenth of a second of the wrist or the elbow in the last fifth of one. */
+  private pace(hand: Hand): number {
+    const { paceMs } = this.cfg, h = this.hands[hand], now = h.buf.at(-1)!.t;
+    let top = 0;
+    for (const way of [h.buf, h.elbows]) way.forEach((a, i) => {
+      const b = now - a.t > 230 ? undefined : way.slice(i + 1).find((q) => q.t - a.t >= paceMs);
+      if (b) top = Math.max(top, (1000 * Math.hypot(b.x - a.x, b.y - a.y)) / (b.t - a.t));
+    });
+    return top;
+  }
+
   private step(hand: Hand, f: BodyFrame): void {
     const c = this.cfg;
     const h = this.hands[hand];
@@ -179,6 +213,9 @@ export class StrikeDetector {
     const prev = h.buf.at(-1);
     h.buf.push(s);
     if (h.buf.length > 24) h.buf.shift();
+    const e = f.p[ARM[hand].elbow];
+    h.elbows.push({ t: f.t, x: (e.x - this.neck!.x) / this.sw, y: (e.y - this.neck!.y) / this.sw });
+    if (h.elbows.length > 24) h.elbows.shift();
     if (!prev || !h.home || s.t - prev.t > c.maxGapMs) {
       h.home ??= { x: s.x, y: s.y };
       h.from = s;

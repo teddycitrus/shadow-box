@@ -7,7 +7,7 @@
  */
 import { loadAndCompile, loadLiteRt, Tensor, type CompiledModel } from '@litertjs/core';
 import { cropRgb, cropYuv, fullCrop, nextCrop, toPoints, type Crop, type YuvLayout } from './crop.ts';
-import { JOINTS, type Joint, type Pt, type Reading } from './keypoints.ts';
+import { JOINTS, untangle, type Joint, type Pt, type Reading } from './keypoints.ts';
 import { compileStrikeNet } from './strike-litert.ts';
 import { shrink, StrikeNet, type Luma } from './strike-net.ts';
 
@@ -155,7 +155,7 @@ async function detect(img: VideoFrame | ImageBitmap, t: number): Promise<void> {
   try {
     const c = crop ?? fullCrop(w, h);
     await fill(img, c);
-    p = toPoints(await infer(), c, h);
+    p = untangle(toPoints(await infer(), c, h));
     crop = nextCrop(p, w, h, crop);
   } finally {
     img.close();

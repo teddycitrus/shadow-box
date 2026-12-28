@@ -40,3 +40,17 @@ export const ARM: Record<Hand, { shoulder: Joint; elbow: Joint; wrist: Joint }> 
 };
 
 export const pdist = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.y - b.y);
+
+/**
+ * Now and then the pose model takes the player's left side for the right one, for a picture or two:
+ * both hands then seem to fly across the body. A player faces the camera, so their left shoulder is
+ * always the one further right in the picture. Returns the same object when nothing is wrong.
+ */
+export function untangle(p: Record<Joint, Pt>): Record<Joint, Pt> {
+  const across = p.rShoulder.x - p.lShoulder.x;
+  if (across <= 0 || (across < 0.05 && p.lElbow.x >= p.rElbow.x)) return p;
+  return {
+    nose: p.nose, lEar: p.rEar, rEar: p.lEar, lShoulder: p.rShoulder, rShoulder: p.lShoulder, lElbow: p.rElbow, rElbow: p.lElbow,
+    lWrist: p.rWrist, rWrist: p.lWrist, lHip: p.rHip, rHip: p.lHip,
+  };
+}

@@ -14,6 +14,9 @@ const MODEL = model as Layers;
  */
 export const NAME_MS = 80;
 
+/** How far back before the launch a wind-up is looked for. */
+const WINDUP_MS = 320;
+
 /** The arm's shape on one frame, in shoulder widths: x toward the midline, y up, from the neck. */
 interface Arm {
   wx: number;
@@ -38,8 +41,8 @@ function armOf(f: BodyFrame, hand: Hand, sw: number): Arm {
 /**
  * A punch in numbers, from the picture it was launched on (`from`) to the one that names it (`to`):
  * how far and which way the fist went, how much it swung out or dipped on the way, and how the arm is
- * bent, first on screen, then in metres from the shoulder. The second half matters up close, where
- * perspective alone slides a straight punch sideways across the picture. assets/strike-net/names.py
+ * bent, first on screen, then in metres from the shoulder. The second part matters up close, where
+ * perspective alone slides a straight punch sideways across the picture. Last comes the wind-up. assets/strike-net/names.py
  * trains on this, so any change here needs a new training run.
  */
 export function describe(frames: BodyFrame[], arms: Record<Hand, ArmAt>[], from: number, to: number, hand: Hand, sw: number): number[] {
@@ -69,10 +72,22 @@ export function describe(frames: BodyFrame[], arms: Record<Hand, ArmAt>[], from:
     return [x / l, y / l, z / l];
   };
   const p = arms[from][hand], q = arms[far][hand];
+  // Before it leaves, the hand gives the punch away: a hook swings out wide, an uppercut dips.
+  let first = from;
+  while (first > 0 && frames[from].t - frames[first - 1].t <= WINDUP_MS) first--;
+  let wide = a, deep = a, past = -Infinity, top = b;
+  for (let k = first; k <= to; k++) {
+    const o = armOf(frames[k], hand, sw);
+    if (k <= far && o.wx < wide.wx) wide = o;
+    if (k <= far && o.wy < deep.wy) deep = o;
+    if (k <= far) past = Math.max(past, o.ex - o.wx);
+    if (k >= from && o.wy > top.wy) top = o;
+  }
   return [
     dx, dy, a.wy - a.ny, b.wy - b.ny, b.ey - b.sy, b.wx - b.ex, b.wy - b.ey, b.ey - a.ey, Math.atan2(dy, Math.max(0.05, dx)), out, low, bow,
     ...bent(from), ...bent(far), ...bent(to), ...fore(p), ...fore(q), q.wrist.z - p.wrist.z,
     ...inSpace(arms, from, to, s, hand), (frames[to].t - frames[from].t) / 1000,
+    wide.wx, wide.wy, wide.ex, wide.ey, deep.wx, deep.wy, deep.ey, past, top.wy - top.ny, top.wy - top.ey, top.ey - top.sy, b.wx - wide.wx, top.wy - deep.wy,
   ];
 }
 
@@ -98,16 +113,8 @@ function inSpace(arms: Record<Hand, ArmAt>[], from: number, to: number, s: numbe
   return [...d, ...d.map((v) => v / l), l, out, low, ...start, ...end, ...at(from, 'elbow'), ...at(far, 'elbow'), ...at(to, 'wrist'), ...at(to, 'elbow'), Math.hypot(end[1], end[2])];
 }
 
-/**
- * Limits on the path alone: sideways is a hook, a steep rise from below the chin an uppercut, the
- * rest straight. They fit the owner's drills better than the networks do, which know more people.
- */
-function byPath([dx, dy, start]: number[]): number {
-  if (dx >= 0.95 && dx > Math.abs(dy)) return 1;
-  return dy >= 1.1 && dy > 1.3 * dx && start < -0.5 ? 2 : 0;
-}
-/** What the path limits count next to the networks, whose votes add up to 1. */
-const PATH_VOTE = 0.5;
+/** Straights are the most common punch, and one that swings across a little looks like a hook: a hook has to be clear. */
+const LEAN = [1, 0.65, 1];
 
 interface Layers {
   mean: number[];
@@ -116,16 +123,15 @@ interface Layers {
   nets: { w1: number[][]; b1: number[]; w2: number[][]; b2: number[] }[];
 }
 
-/** The most likely kind: a few small networks vote, and the path limits have a say. */
+/** The most likely kind: a few small networks vote. */
 export function kindOf(v: number[], m: Layers = MODEL): Kind {
   const x = v.map((q, i) => Math.max(-4, Math.min(4, (q - m.mean[i]) / m.std[i])));
   const sum = [0, 0, 0];
-  sum[byPath(v)] = PATH_VOTE * m.nets.length;
   for (const n of m.nets) {
     const h = n.w1.map((row, i) => Math.max(0, row.reduce((t, w, j) => t + w * x[j], n.b1[i])));
     const o = n.w2.map((row, i) => row.reduce((t, w, j) => t + w * h[j], n.b2[i]));
     const top = Math.max(...o), e = o.map((q) => Math.exp(q - top)), all = e[0] + e[1] + e[2];
-    e.forEach((q, i) => (sum[i] += q / all));
+    e.forEach((q, i) => (sum[i] += (LEAN[i] * q) / all));
   }
   return (['straight', 'hook', 'uppercut'] as const)[sum.indexOf(Math.max(...sum))];
 }

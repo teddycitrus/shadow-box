@@ -11,7 +11,8 @@ Shared decisions for detection, rules, fighters, animation, arenas and feel. Rea
 
 ## Aim
 
-- Arms that are not used are in guard, on screen and in the rules. Only a thrown or clearly stretched arm leaves it, and then it follows the player. No recorded punch plays for a player with a camera.
+- The gloves follow the player's hands all the time, also when they only float about. A steady filter takes out the shaking, never the movement. No recorded punch plays for a player with a camera.
+- In the rules every hand that is neither out nor hanging at the waist is a guard; nobody has to hold a textbook one.
 - An arm on screen has bones of fixed length and human joint limits, whatever the tracker says. The body steps in for what the arm cannot reach.
 - A fist hits what it goes at: high the head, low the body. Nothing else decides the target, and no marker is needed to explain it.
 - An opponent who stands still is always met, however wide the punch. One who has slipped or ducked is met where the head is now, not where it was.

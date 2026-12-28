@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Hand, Outcome, PunchType } from '../../../shared/types.ts';
-import type { ArmLook } from '../tracking/arm-look.ts';
+import { AT_HOME, type ArmLook } from '../tracking/arm-look.ts';
 import { punchKind } from '../../../shared/rules.ts';
 
 /**
@@ -52,8 +52,20 @@ const LAND = {
   hook: { elbow: 78 * DEG, twist: -22 * DEG, fist: new THREE.Vector3(-0.8, 0.02, -0.6) },
   uppercut: { elbow: 10 * DEG, twist: -72 * DEG, fist: new THREE.Vector3(0, 0.78, -0.62) },
 };
-/** How quickly the arm follows, swings per second: thrown, following a slow reach, and coming home. */
-const QUICK = { strike: 11, live: 4.5, home: 3.4 };
+/**
+ * How quickly the arm follows, swings per second. A thrown one is quick. One that follows the hand goes by how far it
+ * is behind: a hand that shakes by less than `near` metres on camera is followed calmly, one that is `far` away at once.
+ */
+const QUICK = { strike: 11, calm: 3, live: 9, near: 0.01, far: 0.06 };
+/**
+ * The hand on camera moves the glove from where it is in guard, one to one at first. Movements smaller than `still`
+ * metres are mostly noise and fade out. Up counts `lift` of what it is, or a high guard would hide the opponent. The
+ * view ends a little below the guard and an arm's length to the side, so a hand that sinks or swings out takes the
+ * glove along by `sink` and `wide` at most: always in sight.
+ */
+const FOLLOW = { still: 0.018, sink: 0.17, wide: 0.26, lift: 0.7, rise: 0.24, inward: 0.3, near: 0.05 };
+/** Goes along with x at first and never past `most`. */
+const upTo = (most: number, x: number) => most * (1 - Math.exp(-Math.max(0, x) / most));
 /** Seconds a strike takes from being seen to landing, for a slow and for a fast hand (shoulder widths per second). */
 const TRAVEL = { slow: 0.125, fast: 0.085, speeds: [6, 18] };
 /** A punch nothing answers comes home after this long at full reach. */
@@ -79,6 +91,8 @@ class Follow {
 
 /** What the arm throws, measured from the player's own movement. */
 export interface Throwing {
+  /** What it looks like so far. */
+  type: PunchType;
   /** Travel so far on camera in shoulder widths: toward the midline, and up. */
   dx: number;
   dy: number;
@@ -88,7 +102,7 @@ export interface Throwing {
 export class LiveArm {
   private s: number;
   private p: Record<(typeof KEYS)[number], Follow>;
-  private look: ArmLook = { out: 0, side: 0, up: 0, elbow: 0 };
+  private look: ArmLook = AT_HOME;
   private rear = false;
   private strike: { t: number; travel: number; hook: number; upper: number; done: number | null; miss: boolean; point: THREE.Vector3 } | null = null;
   /** How the player's elbow and swing differ from the textbook, kept from their own punch. */
@@ -141,10 +155,12 @@ export class LiveArm {
   /** The hand was thrown. `point` is what it goes for, as far as known. */
   throw(m: Throwing, point: THREE.Vector3): void {
     const k = clamp((m.speed - TRAVEL.speeds[0]) / (TRAVEL.speeds[1] - TRAVEL.speeds[0]), 0, 1);
+    // How far it swings already; the kind decides the rest. Waiting for the swing itself made every punch start as a jab.
     const hook = smooth((m.dx - 0.5) / 0.7) * smooth((m.dx - 0.6 * Math.abs(m.dy)) / 0.4 + 0.5);
     const upper = smooth((m.dy - 0.8) / 0.6) * smooth((m.dy - 1.1 * m.dx) / 0.4) * (1 - hook);
-    this.own = clamp((this.look.elbow - 0.6) * 0.35, -0.2, 0.25);
+    this.own = clamp((this.look.elbow - AT_HOME.elbow) * 0.35, -0.2, 0.25);
     this.strike = { t: 0, travel: mix(TRAVEL.slow, TRAVEL.fast, k), hook, upper, done: null, miss: false, point: point.clone() };
+    this.settle(m.type);
   }
 
   /** The punch has a name. Its shape settles on the named one without a jump. */
@@ -152,8 +168,8 @@ export class LiveArm {
     const a = this.strike;
     if (!a) return;
     const kind = punchKind(type);
-    a.hook = kind === 'hook' ? Math.max(0.6, a.hook) : Math.min(0.3, a.hook);
-    a.upper = kind === 'uppercut' ? Math.max(0.65, a.upper) : Math.min(0.2, a.upper);
+    a.hook = kind === 'hook' ? Math.max(0.8, a.hook) : Math.min(kind === 'uppercut' ? 0 : 0.2, a.hook);
+    a.upper = kind === 'uppercut' ? Math.max(0.85, a.upper) : Math.min(0.1, a.upper);
   }
 
   /** Where the target is from the eyes now; both may have moved since the punch left. */
@@ -184,19 +200,21 @@ export class LiveArm {
   update(dt: number, tired: number, otherTurn: number): void {
     this.clock += dt;
     const home = GUARD[this.rear ? 'rear' : 'lead'], goal: Pose = { ...(this.broken ? BROKEN : home) };
-    let w = QUICK.home * (1 - 0.3 * tired);
     this.short = 0;
     if (!this.broken) {
-      // A guard is held by a living body: it breathes, drifts and sinks when the arms get heavy.
+      // An arm belongs to a living body: it breathes, drifts and sinks when it gets heavy.
       const c = this.clock * TAU;
       goal.up += 0.9 * DEG * Math.sin(c * 0.31) + 0.5 * DEG * Math.sin(c * 0.73) - 7 * DEG * tired;
       goal.side += 0.7 * DEG * Math.sin(c * 0.23 + 1) + 4 * DEG * tired;
       goal.reach += 0.006 * Math.sin(c * 0.37 + 2);
       goal.turn -= 0.35 * Math.max(0, otherTurn - 0.2);
+      this.follow(goal);
     }
 
-    const l = this.look, a = this.strike;
+    const a = this.strike;
+    let w = this.pace(goal) * (1 - 0.3 * tired);
     if (a) {
+      const from = goal.twist;
       a.t += dt;
       const u = Math.min(1, a.t / a.travel), k = Math.pow(u, 1.5);
       this.land(a, goal);
@@ -205,7 +223,7 @@ export class LiveArm {
       goal.side += (1 - k) * 42 * DEG * a.hook;
       goal.up -= (1 - k) * (40 * DEG * a.upper + 5 * DEG * straight);
       goal.reach = mix(mix(this.p.reach.x, goal.reach, 0.35), goal.reach, k);
-      goal.twist = mix(home.twist, goal.twist, smooth((u - 0.25) / 0.75));
+      goal.twist = mix(from, goal.twist, smooth((u - 0.25) / 0.75));
       if (a.miss) {
         goal.side -= 14 * DEG * a.hook;
         goal.up += 16 * DEG * a.upper;
@@ -213,18 +231,33 @@ export class LiveArm {
       w = QUICK.strike;
       if (u >= 1) a.done = (a.done ?? 0) + dt;
       if (a.done !== null && a.done > LINGER + (a.miss ? 0.05 : 0)) this.strike = null;
-    } else if (l.out > 0 && !this.broken) {
-      // A slow reach follows the player's arm itself.
-      goal.reach = mix(home.reach, 0.97, l.out);
-      goal.side = mix(home.side, l.side, l.out);
-      goal.up = mix(home.up, l.up, l.out);
-      goal.elbow = mix(home.elbow, clamp(l.elbow, 0.1, 1.3), l.out * 0.7);
-      goal.twist = mix(home.twist, 62 * DEG, l.out);
-      goal.turn = 0.7 * l.out;
-      w = QUICK.live;
     }
     for (const q of KEYS) this.p[q].update(goal[q], w * TAU, dt);
     this.solve();
+  }
+
+  /** Moves a pose in guard to where the player's own hand is, as closely as an arm can. */
+  private follow(pose: Pose): void {
+    const l = this.look, all = this.upper + this.fore;
+    const far = Math.hypot(l.across, l.up), sure = far > 1e-6 ? 1 - (FOLLOW.still / far) * Math.tanh(far / FOLLOW.still) : 0;
+    const across = l.across > 0 ? Math.min(FOLLOW.inward, l.across * sure) : -upTo(FOLLOW.wide, -l.across * sure);
+    const up = l.up * sure, down = upTo(FOLLOW.sink, -up);
+    // Where the glove is in guard, from the shoulder: outward, up, forward.
+    const d = pose.reach * all, x = d * Math.sin(pose.side) * Math.cos(pose.up), y = d * Math.sin(pose.up), z = d * Math.cos(pose.side) * Math.cos(pose.up);
+    const at = v1.set(x - across, y + (up > 0 ? Math.min(FOLLOW.rise, FOLLOW.lift * up) : -down), mix(z - (FOLLOW.near * down) / FOLLOW.sink, all * 0.97, l.out));
+    pose.reach = clamp(at.length() / all, REACH.min, REACH.max);
+    pose.side = Math.atan2(at.x, at.z);
+    pose.up = Math.atan2(at.y, Math.hypot(at.x, at.z));
+    pose.elbow = clamp(pose.elbow + (l.elbow - AT_HOME.elbow) * 0.85, 4 * DEG, 78 * DEG);
+    pose.twist = mix(pose.twist, 62 * DEG, l.out);
+    pose.turn = mix(pose.turn, 0.7, l.out);
+  }
+
+  /** How quickly to go to a pose, swings per second. */
+  private pace(to: Pose): number {
+    const { reach, side, up } = this.p, all = this.upper + this.fore;
+    const off = all * Math.hypot(to.reach - reach.x, reach.x * (to.side - side.x), reach.x * (to.up - up.x));
+    return mix(QUICK.calm, QUICK.live, smooth((off - QUICK.near) / (QUICK.far - QUICK.near)));
   }
 
   /** The pose in which the glove is at the point aimed at. */

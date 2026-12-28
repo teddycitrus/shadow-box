@@ -13,7 +13,7 @@ Punch detection is measured on three kinds of recordings, all labelled by hand. 
 ## Labels
 
 - **Drills and the drill session:** `scripts/eval-gt.ts`, the time of full extension of every real rep.
-- **Play sessions:** `scripts/play-gt.ts`, hand and time of every punch, read from plots of each wrist's path. `unclear` marks motions that may or may not be a punch; they count neither way.
+- **Play sessions:** `scripts/play-gt.ts`, hand and time of every punch, read from plots of each wrist's path. `unclear` marks motions that may or may not be a punch; they count neither way. The live rounds also have the kind of each punch, read from the joints drawn as stick figures, where that leaves no doubt.
 - **External clips:** `tests/fixtures/external/labels.json`, see below.
 
 A strike belongs to a labelled punch when it fires for the same hand between 420 ms before and 200 ms after its full extension. Anything else inside the labelled span is a false strike.
@@ -48,6 +48,7 @@ Peak times are good to about 1 frame, 2 in the clips that really run at 15 fps. 
 ```sh
 npx tsx scripts/eval-strikes.ts --verbose        # joints only: every drill and session
 npx tsx scripts/eval-strikes.ts --external       # other people: joints and network scores
+npx tsx scripts/eval-live.ts --verbose           # live rounds through the game's own chain: found, made up, named
 npx vitest run tests/strikes.test.ts             # the limits that must hold
 ```
 

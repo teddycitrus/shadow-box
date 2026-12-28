@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { handFor, kindOf, punchType, type Kind } from '../client/src/tracking/names.ts';
 
-/** 164 punches of eight people as the game saw them when it named them (see assets/strike-net/). */
+/** 187 punches of eight people as the game saw them when it named them (see assets/strike-net/). */
 const real = JSON.parse(readFileSync('tests/fixtures/shapes/punches.json', 'utf8')) as { clip: string; type: Kind; x: number[] }[];
 
 describe('naming punches', () => {
@@ -15,7 +15,7 @@ describe('naming punches', () => {
 
   it('serves the owner no worse than the limits that were fitted on their drills', () => {
     const mine = real.filter((r) => r.clip.startsWith('owner'));
-    expect(mine.filter((r) => kindOf(r.x) === r.type).length).toBeGreaterThanOrEqual(43);
+    expect(mine.filter((r) => kindOf(r.x) === r.type).length).toBeGreaterThanOrEqual(55);
   });
 
   it('always gives a name, whatever the numbers', () => {

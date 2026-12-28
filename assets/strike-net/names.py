@@ -1,62 +1,68 @@
 """Trains the small networks that tell straights, hooks and uppercuts apart (client/src/tracking/names.json).
 
-  1. The data folder of train.py (real/ and syn/).
-  2. npx tsx assets/strike-net/describe.ts <data> <rows.json>
-  3. python names.py <rows.json> --cv                                    every real person held out in turn
-  4. python names.py <rows.json> --final client/src/tracking/names.json
+  1. The data folder of train.py (syn/).
+  2. npx tsx assets/strike-net/describe.ts <data> <rows.json>            or in parts: <rows-0.json> 0/4 and so on
+  3. python names.py <rows.json ...> --cv [part/parts]                   every real person and live round held out in turn
+  4. python names.py <rows.json ...> --final client/src/tracking/names.json
 
-The synthetic punches bring numbers and certain labels, the few real ones bring real people, so each real one counts
-twenty times as much.
+The synthetic punches bring numbers and certain labels, the few real ones bring real people, so three in eight of
+every batch are real.
 """
 import json, sys
 import numpy as np, torch, torch.nn.functional as F
 
 A = sys.argv[1:]
 KINDS = ['straight', 'hook', 'uppercut']
-HIDDEN, REAL_WEIGHT, NETS, STEPS = 32, 20, 3, 400
+HIDDEN, NETS, STEPS, BATCH, REAL = 32, 3, 400, 512, 192
+# As in names.ts.
+LEAN = np.array([1, .65, 1])
 
 
 def balance(y):
     return np.array([len(y) / 3 / max(1, (y == k).sum()) for k in range(3)])[y]
 
 
-def fit(x, y, w, seed):
+def fit(x, y, groups, seed):
+    """`groups` is 0 for synthetic punches, 1 for other recordings, 2 for the player's live rounds; kinds are balanced within each."""
+    w = np.zeros(len(y))
+    for g in set(groups):
+        w[groups == g] = balance(y[groups == g])
     mean, std = x.mean(0), x.std(0) + 1e-6
     a, t, w = torch.tensor(np.clip((x - mean) / std, -4, 4), dtype=torch.float32), torch.tensor(y), torch.tensor(w, dtype=torch.float32)
+    real, synthetic = torch.tensor(np.flatnonzero(groups > 0)), torch.tensor(np.flatnonzero(groups == 0))
     torch.manual_seed(seed)
     net = torch.nn.Sequential(torch.nn.Linear(x.shape[1], HIDDEN), torch.nn.ReLU(), torch.nn.Dropout(.2), torch.nn.Linear(HIDDEN, 3))
     opt = torch.optim.AdamW(net.parameters(), 4e-3, weight_decay=.05)
     for _ in range(STEPS):
-        i = torch.randint(len(a), (512,))
-        q = a[i] + .15 * torch.randn(512, a.shape[1])
-        loss = (F.cross_entropy(net(q), t[i], reduction='none') * w[i]).mean()
+        i = torch.cat([real[torch.randint(len(real), (REAL,))], synthetic[torch.randint(len(synthetic), (BATCH - REAL,))]])
+        q = a[i] + .15 * torch.randn(BATCH, a.shape[1])
+        v = torch.cat([w[i[:REAL]] / w[i[:REAL]].mean(), w[i[REAL:]]])
+        loss = (F.cross_entropy(net(q), t[i], reduction='none') * v).mean()
         opt.zero_grad(); loss.backward(); opt.step()
     return net.eval(), mean, std
 
 
 def vote(nets, x):
-    return np.mean([n(torch.tensor(np.clip((x - m) / s, -4, 4), dtype=torch.float32)).softmax(1).detach().numpy() for n, m, s in nets], 0)
+    return LEAN * np.mean([n(torch.tensor(np.clip((x - m) / s, -4, 4), dtype=torch.float32)).softmax(1).detach().numpy() for n, m, s in nets], 0)
 
 
 def train(rows):
-    syn = np.array([r['synthetic'] for r in rows])
     x, y = np.array([r['x'] for r in rows], float), np.array([KINDS.index(r['y']) for r in rows])
-    w = np.zeros(len(y))
-    w[syn] = balance(y[syn])
-    w[~syn] = balance(y[~syn]) * REAL_WEIGHT
-    return [fit(x, y, w, seed) for seed in range(NETS)]
+    groups = np.array([0 if r['synthetic'] else 2 if r['clip'].startswith('live-') else 1 for r in rows])
+    return [fit(x, y, groups, seed) for seed in range(NETS)]
 
 
-rows = json.load(open(A[0]))
+files = [a for a in A if a.endswith('.json') and a != (A[A.index('--final') + 1] if '--final' in A else None)]
+rows = [r for f in files for r in json.load(open(f))]
 if '--cv' in A:
-    clips, right, n = sorted({r['clip'] for r in rows if not r['synthetic']}), 0, 0
-    for c in clips:
-        test = [r for r in rows if r['clip'] == c and not r['synthetic']]
-        p = vote(train([r for r in rows if r['clip'] != c or r['synthetic']]), np.array([r['x'] for r in test])).argmax(1)
-        ok = sum(KINDS[k] == r['y'] for k, r in zip(p, test))
-        right, n = right + ok, n + len(test)
-        print(f'{c:20} {ok}/{len(test)}')
-    print(f'{right}/{n} = {100 * right / n:.0f}% of descriptions of people not trained on')
+    torch.set_num_threads(1)
+    share = A[A.index('--cv') + 1] if A[-1] != '--cv' and '/' in A[A.index('--cv') + 1] else '0/1'
+    part, parts = map(int, share.split('/'))
+    for c in sorted({r['clip'] for r in rows if not r['synthetic']})[part::parts]:
+        # A live round counts only at the moment the game named each punch.
+        test = [r for r in rows if r['clip'] == c and (r['live'] or not c.startswith('live-'))]
+        p = vote(train([r for r in rows if r['clip'] != c]), np.array([r['x'] for r in test])).argmax(1)
+        print(f"{c:22} {sum(KINDS[k] == r['y'] for k, r in zip(p, test))}/{len(test)}", flush=True)
 if '--final' in A:
     r = lambda a: np.round(np.asarray(a, float), 4).tolist()
     nets = train(rows)

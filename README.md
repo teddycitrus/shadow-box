@@ -96,7 +96,7 @@ Keyboard Warrior is a browser boxing game you play with your body. A webcam trac
 Key capabilities:
 
 * **Punch at full speed**: strikes are caught while the arm is still going out, on the CPU, away from the thread and the GPU that draw the game. A guard held for a second and three punches at the opponent's face are the whole calibration.
-* **Your own arms**: every punch leaves from your guard, goes where your fist goes and comes home when your arm does. No punch is a recorded animation, and the arm on screen can only do what a human arm can. What your glove goes at is what it hits.
+* **Your own arms**: the gloves go where your hands go, all the time, and a punch leaves from where your hand is and comes back to it. No punch is a recorded animation, and the arm on screen can only do what a human arm can. What your glove goes at is what it hits.
 * **Real dodging**: a punch goes to where your head was. Be somewhere else when it lands.
 * **Eight fighters**: each with their own body, face, kit, stance, punches, habits, taunt and temper.
 * **Three arenas**: a championship arena, an old brick gym and a rooftop at night.
@@ -210,21 +210,21 @@ flowchart LR
 ```
 
 1. **Frames** go from the camera to a worker without passing through the page. The newest frame wins; a frame that arrives while the model is busy replaces the one waiting.
-2. **MoveNet** finds 17 joints in about 13 ms on two CPU threads, so tracking never waits for the graphics card and drawing never waits for tracking.
+2. **MoveNet** finds 17 joints in about 13 ms on two CPU threads, so tracking never waits for the graphics card and drawing never waits for tracking. Now and then it takes the left side for the right for a picture; a player faces the camera, so that is noticed and put right before anything else looks at it.
 3. **The stroke detector** (`strike.ts`) cuts every hand's path into strokes at the points where it rests or turns. A stroke that goes out at least 0.45 shoulder widths and reaches 6 shoulder widths per second is a strike. Strokes that bring the hand home, drop it, lift it back into the player's own guard, or move both hands together are not.
-4. **The strike network** (`strike-net.ts`) looks at the picture itself. A fist coming straight at the lens hardly moves on screen, it grows; joints alone miss that. It is a small convolutional network over five 48 x 48 crops from the last 170 ms plus the joints, run in plain JavaScript.
-5. **Naming** (`names.ts`) waits 80 ms for the fist to show where it is going. Three tiny networks and a few limits on the path vote on 60 numbers that describe the punch, half of them in metres rather than on screen, because up close perspective slides a straight punch sideways across the picture. A strike always gets a name; nothing can turn it down.
+4. **The strike network** (`strike-net.ts`) looks at the picture itself. A fist coming straight at the lens hardly moves on screen, it grows; joints alone miss that. It is a small convolutional network over five 48 x 48 crops from the last 170 ms plus the joints. A stroke only counts while the network agrees, on the same picture or the next, and while the wrist or elbow does at least 3.4 shoulder widths per second over a tenth of a second. An arm on its way back, or one that is slowly waved about, is no punch.
+5. **Naming** (`names.ts`) waits 80 ms for the fist to show where it is going. Three tiny networks vote on 73 numbers that describe the punch: its path, the bend of the arm, both again in metres because up close perspective slides a straight punch sideways across the picture, and the wind-up, since a hook swings out wide first and an uppercut dips. A strike always gets a name; nothing can turn it down.
 6. **The head** is the average of nose and ears. Its offset is sent as it is, with no threshold in between, so a dodge counts as fast as the camera sees it.
 
 ### Your Arms
 
 The gloves are never a played animation when a camera is watching:
 
-1. **Depth from bone lengths** (`arms3d.ts`). An upper arm and a forearm do not change length, so how short they look in the picture says how much they point at the camera. That gives elbow and wrist in 3D from the flat joints.
-2. **Home or out** (`arm-look.ts`). A hand that is not thrown or clearly stretched out is at home, and the glove is held in guard. Where people let their hands wander between punches says nothing, and showing it looks restless. The rules use the same answer, so gloves that look up do block.
-3. **A human arm** (`live-arm.ts`). Two bones of fixed length on a shoulder that turns as far as a shoulder turns. All input goes through six numbers (reach, two directions, elbow, forearm twist, shoulder), each kept within what a person can do and moved without kinks, so noise can neither stretch nor bend the arm wrongly. Direction, swing, speed and elbow of a punch come from the player's own movement. What the arm is too short for, a step forward of up to 13 cm covers.
+1. **Where the hand is** (`arm-look.ts`). Every picture gives the distance of each hand from where the player holds it in guard, in metres, sideways and up. A wrist the camera can hardly make out is not followed, and one that jumps across the picture is believed only when the next picture agrees. Whether an arm is stretched out at the camera shows in the elbow, which comes up to the shoulder, and in the strike network's reading.
+2. **A human arm** (`live-arm.ts`). Two bones of fixed length on a shoulder that turns as far as a shoulder turns. The glove follows the hand through six numbers (reach, two directions, elbow, forearm twist, shoulder), each kept within what a person can do, so noise can neither stretch nor bend the arm wrongly. A hand that only shakes is followed calmly, one that moves at once: about 35 ms behind the picture. Hands that sink or swing far out stay in sight at the edge of the view.
+3. **A punch** starts from where the hand is and takes the shape of a straight, hook or uppercut from the first picture on, with the player's own swing, speed and elbow. The glove meets its target and goes back to the hand. What the arm is too short for, a step forward of up to 13 cm covers.
    Online the others see a full-body punch of your fighter that lands where and when yours does, on a path as wide or tight as you swung it.
-4. **Height reference.** The lean of the screen, the lens and the height of the camera are unknown, so three punches at the opponent's face set what "face height" means for this player. They have to agree with each other. Later face punches refine it; body punches cannot move it.
+4. **Depth and height** (`arms3d.ts`). For aiming, elbow and wrist are rebuilt in 3D: an upper arm and a forearm do not change length, so how short they look says how much they point at the camera. The lean of the screen, the lens and the height of the camera are unknown, so three punches at the opponent's face set what "face height" means for this player. They have to agree with each other. Later face punches refine it; body punches cannot move it.
 5. **What a fist hits** (`aim.ts`). High is the head, low the body. An opponent who stands still is always met. One who has slipped or ducked is met by a fist that goes closer to where the head is than to where it was.
 
 ### Deciding Hits
@@ -233,7 +233,7 @@ The gloves are never a played animation when a camera is watching:
 
 1. **Down or protected:** the punch meets nobody.
 2. **Dodged:** the head is at least 0.4 shoulder widths to the side or 0.35 below where the punch went (see [Not Getting Hit](#not-getting-hit)). This opens a counter window of 900 ms.
-3. **Blocked:** a guard covered that level: 20% of the damage, and stamina. Hands that are not out are in guard. When the stamina is gone the guard breaks open for 1.2 s.
+3. **Blocked:** a guard covered that level: 20% of the damage, and stamina. Hands that are neither out nor hanging at the waist are in guard. When the stamina is gone the guard breaks open for 1.2 s.
 4. **Hit.** Full damage, x0.6 when tired, x1.5 as a counter.
 
 Bots are judged by what was on the player's screen when the punch was thrown. They cannot react to a punch that is already on its way. Camera players are judged by where the head really is when the punch arrives, 70 ms either way.
@@ -259,17 +259,19 @@ Measured on recordings of eight people: the owner's sessions and drills, and pub
 
 | What | Score |
 | --- | --- |
-| The owner's latest rounds, as played, 62 s | 37 of 37 clear punches found, 4 false strikes a minute |
-| Punches of strangers, joints and network together | 114 of 130 found, 34 false strikes a minute |
+| The owner's latest three rounds, 133 s | 87 of 88 clear punches found, 4 false strikes a minute |
+| Punches of strangers, joints and network together | 110 of 130 found, 29 false strikes a minute |
 | The owner's fights | 59 of 60 found, 4 false strikes a minute |
 | The owner's drills | 38 of 39 found, 3 false strikes a minute |
-| People who wave, talk or weave and never punch | 13 false strikes a minute |
+| People who wave, talk or weave and never punch | 6 false strikes a minute |
 | Ducks and slips of strangers | 16 of 16 seen, 66 ms after they begin (median) |
-| Time of detection | 120 ms before the arm is fully out (median) |
-| Straight, hook or uppercut, as named during play | 124 of 164 (strangers 81 of 112, owner 43 of 52) |
+| Time of detection | 100 ms before the arm is fully out (median) |
+| Straight, hook or uppercut, the owner's latest rounds | 58 of 65 |
+| Straight, hook or uppercut, strangers | 77% |
+| Straight, hook or uppercut, the owner's drills | 72% |
 | Head or body, from the fist alone (one person, eight clips) | 29 of 31 |
 
-Every person (for names: every clip) was held out of the training of the network that judged them. The path limits that vote on names were fitted on the owner's drills. That was one network; the game averages three, trained on all recordings, which have not been scored on held-out people. The latest rounds were labelled by hand from the path of the arms, before looking at any detection; movements that could be either count as neither. False strikes on strangers are mostly the same hand winding up or coming back.
+Every person (for names: every clip and every round) was held out of the training of the network that judged them. For strikes that was one network; the game averages three, trained on all recordings, which have not been scored on held-out people. The latest rounds were labelled by hand from the drawn joints, before looking at any detection; movements that could be either count as neither, and names only where the joints leave no doubt. Twenty pictures of the last round had left and right swapped and were put right first, as the game now does; the thresholds for a stroke were chosen on these rounds. False strikes on strangers are mostly the same hand winding up or coming back.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -367,7 +369,7 @@ The edge of the picture fills with red on the side a punch comes from, and arrow
 | Straight or uppercut to the body | slipping, or crouching behind the guard |
 | Hook to the body | crouching behind the guard |
 
-Whenever your arms are not out you are in guard, which stops every head punch for some stamina. Opponents know, and go to the body. Crouched behind the guard you cover that as well, for more stamina. A guard that has taken too much breaks open. Staying in a slip does not help, since the next punch is aimed at where you are now.
+Whenever your arms are not out you are in guard, which stops every head punch for some stamina. Hands hanging at your waist protect nothing. Opponents know, and go to the body. Crouched behind the guard you cover that as well, for more stamina. A guard that has taken too much breaks open. Staying in a slip does not help, since the next punch is aimed at where you are now.
 
 Make a punch miss and the next one you land within 900 ms hits half as hard again.
 
@@ -462,6 +464,7 @@ npm run typecheck # tsc for the client, server and shared code, then for worker/
 
 ```sh
 npx tsx scripts/eval-strikes.ts --verbose   # strikes found, missed and false on every labelled recording
+npx tsx scripts/eval-live.ts --verbose      # the owner's rounds through all of the game's tracking, names included
 npx tsx scripts/sim-fights.ts               # win rates of stand-in players against every fighter and level
 ```
 
