@@ -2,7 +2,7 @@
 
 Every clip is cut from a YouTube video that its uploader published under the "Creative Commons Attribution license (reuse allowed)", which is CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/). The licence of each video was read from its metadata on 2026-12-26. Changes made: trimmed, scaled to at most 720 lines, two clips cropped, audio removed. No clip was slow motion, none was sped up.
 
-The videos are used for private testing only and are git-ignored.
+The videos are not kept. The joints of the players and the scores of the strike network were read from them, then the videos were deleted. Those numbers are used for private testing only and are git-ignored.
 
 | Clip | Video | Author | Span in the source (s) | Licence |
 | --- | --- | --- | --- | --- |
@@ -23,4 +23,4 @@ The videos are used for private testing only and are git-ignored.
 
 `uppercuts-60fps.mp4` is cropped to the phone picture inside the letterbox, `neg-signing.mp4` to the signer.
 
-`fetch.mjs` downloads each source with plain `yt-dlp` and cuts the same spans. When the site refuses a download, leave that clip out; do not retry it another way. Keep a copy of the mp4 files.
+`fetch.mjs` downloads each source with plain `yt-dlp`, cuts the same spans and deletes the download. When the site refuses a download, leave that clip out; do not retry it another way. Run `fetch.mjs --discard` as soon as the extraction is done.

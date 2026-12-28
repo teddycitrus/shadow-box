@@ -2,7 +2,8 @@
 picture around the player and the tracked joints. Needs numpy and torch (CPU is enough).
 
   1. Serve a folder that stores what is posted to /save/<name>, then open on the dev server
-       /dev/clips.html?save=<url>/save/                       the labelled clips in tests/fixtures/external/
+       /dev/clips.html?save=<url>/save/                       the labelled clips, after tests/fixtures/external/fetch.mjs;
+                                                              delete them and their .u8 files when done
        /dev/synth.html?clips=200&seed=1&save=<url>/save/      the game's own fighters, filmed
      and put the files into <data>/real and <data>/syn.
   2. npx tsx assets/strike-net/joints.ts <data>/joints.json   recordings that hold joints only
@@ -79,7 +80,9 @@ def load():
     for f in sorted(glob.glob(f'{DATA}/real/*.json') + glob.glob(f'{DATA}/syn/*.json')):
         m = json.load(open(f))
         kp = np.array(m['pts'], np.float32).reshape(len(m['pts']), -1, 3)[:, [m['joints'].index(j) for j in JOINTS]]
-        imgs = np.fromfile(f[:-5] + '.u8', np.uint8).reshape(-1, m['h'], m['w'])
+        # The clips of other people are kept as joints only; their pictures are there only right after /dev/clips.html.
+        pix = f[:-5] + '.u8'
+        imgs = np.fromfile(pix, np.uint8).reshape(-1, m['h'], m['w']) if os.path.exists(pix) else None
         syn = not m.get('real')
         out.append(Clip(m['name'], np.arange(len(kp)) / m['fps'], kp, imgs, m['punches'], 'synthetic' if syn else PERSON.get(m['name'], m['name']),
                         m.get('from', .1), m.get('to', 1e9), m.get('ignore') or (), syn))

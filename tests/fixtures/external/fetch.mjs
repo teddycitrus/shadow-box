@@ -1,9 +1,11 @@
-// Rebuilds the external clips from their sources.
-//   node tests/fixtures/external/fetch.mjs [filter] [--force] [--cache <dir>]
-// Needs yt-dlp and ffmpeg on the PATH. Each source is downloaded once at up to 720p into the
-// cache folder, then trimmed frame by frame. Authors and licences are in SOURCES.md.
+// Brings the external clips back for as long as it takes to extract from them.
+//   node tests/fixtures/external/fetch.mjs [filter] [--force]
+//   node tests/fixtures/external/fetch.mjs --discard
+// Needs yt-dlp and ffmpeg on the PATH. Each source is downloaded once at up to 720p into a
+// temporary folder, trimmed frame by frame and deleted. --discard deletes the trimmed clips;
+// they show other people and are not kept. Authors and licences are in SOURCES.md.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,11 +31,14 @@ const CLIPS = [
 ];
 
 const args = process.argv.slice(2);
-const at = args.indexOf("--cache");
-const cache = at >= 0 ? args.splice(at, 2)[1] : join(tmpdir(), "boxing-external");
+if (args.includes("--discard")) {
+  for (const c of CLIPS) rmSync(join(here, c.file), { force: true });
+  console.log("clips deleted");
+  process.exit();
+}
 const force = args.includes("--force");
 const filter = args.find((a) => !a.startsWith("--")) ?? "";
-mkdirSync(cache, { recursive: true });
+const cache = mkdtempSync(join(tmpdir(), "boxing-external-"));
 
 const FORMAT = "bv*[height<=720][vcodec^=avc1][protocol=https]/bv*[width<=720][vcodec^=avc1][protocol=https]";
 const run = (cmd, a) => execFileSync(cmd, a, { stdio: ["ignore", "ignore", "inherit"] });
@@ -60,4 +65,5 @@ for (const c of CLIPS.filter((c) => c.file.includes(filter))) {
     console.error(`failed ${c.file}: ${e.message.split("\n")[0]}`);
   }
 }
+rmSync(cache, { recursive: true, force: true });
 process.exitCode = failed ? 1 : 0;

@@ -30,7 +30,6 @@ const FIXTURE_TYPE: Record<string, PunchType> = {
   'jab-head': 'jab', 'jab-body': 'jab', 'cross-head': 'cross', 'cross-body': 'cross',
   'lhook-head': 'leftHook', 'rhook-head': 'rightHook', luppercut: 'leftUppercut', ruppercut: 'rightUppercut',
 };
-const COCO: Record<Joint, number> = { nose: 0, lEar: 3, rEar: 4, lShoulder: 5, rShoulder: 6, lElbow: 7, rElbow: 8, lWrist: 9, rWrist: 10, lHip: 11, rHip: 12 };
 const MP: Record<Joint, number> = { nose: 0, lEar: 7, rEar: 8, lShoulder: 11, rShoulder: 12, lElbow: 13, rElbow: 14, lWrist: 15, rWrist: 16, lHip: 23, rHip: 24 };
 
 interface Lm {
@@ -93,36 +92,24 @@ export function recorded(): Clip[] {
   return out;
 }
 
-/** External clips: landmark files written by the extractor (one per clip and model) with tests/fixtures/external/labels.json. */
-export function external(lmDir: string, model: string): Clip[] {
-  const path = 'tests/fixtures/external/labels.json';
-  if (!existsSync(path)) return [];
+/** External clips: joints and held-out network scores per frame, with the labels in tests/fixtures/external/labels.json. */
+export function external(): Clip[] {
+  const dir = 'tests/fixtures/external/';
   const out: Clip[] = [];
-  for (const c of JSON.parse(readFileSync(path, 'utf8')).clips) {
-    const id = c.file.replace(/\.\w+$/, '');
-    const p = `${lmDir}/${id}.${model}.json`;
-    if (!existsSync(p)) continue;
-    const lm = JSON.parse(readFileSync(p, 'utf8'));
-    const frames: BodyFrame[] = [];
-    lm.frames.forEach((f: { img?: number[][]; kp?: number[][] } | null, i: number) => {
-      if (!f) return;
-      const src = f.img ?? f.kp!, map = f.img ? MP : COCO;
-      const q = {} as Record<Joint, Pt>;
-      for (const j of JOINTS) {
-        const a = src[map[j]];
-        q[j] = { x: a[0], y: a[1], c: a[3] };
-      }
-      frames.push({ t: (i * 1000) / lm.fps, p: q });
+  for (const c of JSON.parse(readFileSync(`${dir}labels.json`, 'utf8')).clips) {
+    const id = c.file.replace(/\.\w+$/, ''), path = `${dir}joints/${id}.json`;
+    if (!existsSync(path)) continue;
+    const m = JSON.parse(readFileSync(path, 'utf8')) as { fps: number; w: number; h: number; joints: Joint[]; pts: number[][]; net: Record<Hand, number[][]> };
+    const read = ([p, straight, hook, uppercut]: number[]) => ({ p, straight, hook, uppercut });
+    const frames = m.pts.map((a, i): BodyFrame => {
+      const p = {} as Record<Joint, Pt>;
+      m.joints.forEach((j, k) => (p[j] = { x: a[k * 3], y: a[k * 3 + 1], c: a[k * 3 + 2] }));
+      return { t: (i * 1000) / m.fps, aspect: m.w / m.h, p, net: { left: read(m.net.left[i]), right: read(m.net.right[i]) } };
     });
-    if (!frames.length) continue;
-    const ps = (c.punches ?? []) as { t: number; hand: Hand; type: Truth['type'] }[];
-    // Labels count from the clip's start; frames may begin later when the first ones had no pose.
-    const t0 = frames[0].t / 1000;
-    const shift = (x: Truth): Truth => ({ ...x, t: x.t - t0 });
+    const ps = (c.punches ?? []) as (Truth & { unsure?: boolean })[];
     out.push({
-      name: id, group: 'external', frames, from: (c.from ?? 0) - t0, to: (c.to ?? 1e9) - t0,
-      truth: ps.filter((x) => !(x as { unsure?: boolean }).unsure).map(shift), unclear: ps.filter((x) => (x as { unsure?: boolean }).unsure).map(shift),
-      defense: (c.defense ?? []).map((d: { from: number; to: number; type: string }) => ({ ...d, from: d.from - t0, to: d.to - t0 })),
+      name: id, group: 'external', frames, from: c.from ?? 0, to: c.to ?? 1e9,
+      truth: ps.filter((x) => !x.unsure), unclear: ps.filter((x) => x.unsure), defense: c.defense ?? [],
     });
   }
   return out;

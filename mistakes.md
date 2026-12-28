@@ -97,6 +97,7 @@ Read this before designing a feature or changing a threshold. Add an entry whene
 ## Tools
 
 - **A linked `node_modules` in a temporary worktree.** `git worktree remove --force` followed the link and emptied the real folder. Rule: install in the copy, or remove the link itself first.
+- **Keeping other people's videos after the work was done.** 14 clips, their downloads, thousands of frames and small grey copies stayed on the laptop although only joints and scores were still in use. Rule: extract the numbers, check that they give the same result, delete every picture the same day.
 
 - **A step without a way out.** The warm-up hid every button until three punches agreed, so an unlucky camera angle meant a reload; and a reference taken from a bad guess could never be corrected again. Rule: for every state ask how the player leaves it when nothing works, and never treat a guess like a measurement.
 - **Animating a blur on the big lettering.** "Round 1" and "Fight!" flew in with a 14 px blur at 2.6 times their size: 50 to 80 ms a frame, half a dozen times, right when the first punch is thrown. Rule: animate position and opacity only.

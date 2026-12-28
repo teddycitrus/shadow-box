@@ -255,7 +255,7 @@ Hard limits:
 
 ### Accuracy
 
-Measured on recordings of eight people: the owner's sessions and drills, and published webcam and phone clips of seven strangers (130 labelled punches). Sources are in `tests/fixtures/external/SOURCES.md`.
+Measured on recordings of eight people: the owner's sessions and drills, and published webcam and phone clips of seven strangers (130 labelled punches). Of the strangers only joints and network scores are kept, no pictures. Sources are in `tests/fixtures/external/SOURCES.md`.
 
 | What | Score |
 | --- | --- |
@@ -417,7 +417,7 @@ All numbers come from `shared/rules.ts`.
 | --- | --- |
 | `?keys=1` | Keyboard mode, no camera. Keys below. |
 | `?debug=1` | Tracker health (frames tracked, detection time, delay), head offset, guard, what was learned from the warm-up, and the last punch. On the dev server it also records the session, joints only, for `Save session`. |
-| `?replay=<url>` | Tracks a video file instead of the camera. On the dev server, `/__clips/<name>.mp4` serves the test clips. `?replayRate=` sets the speed. |
+| `?replay=<url>` | Tracks a video file instead of the camera. On the dev server, `/__clips/<name>.mp4` serves videos put into `tests/fixtures/external/`. `?replayRate=` sets the speed. |
 | `?exposure=<ms>` | Sets a manual camera exposure (for example `8`) to cut motion blur, if the camera supports it; the picture gets darker. Auto exposure is restored when the page closes. |
 
 ### Keyboard Mode

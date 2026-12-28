@@ -1,6 +1,6 @@
 // Replays labelled recordings through the strike detector: punches found, missed, false strikes and
 // how soon each one is seen relative to full extension.
-// Usage: npx tsx scripts/eval-strikes.ts [--verbose] [--lm=<dir> --model=<name>] [--set key=value ...]
+// Usage: npx tsx scripts/eval-strikes.ts [--verbose] [--external] [key=value ...]
 import { STRIKE, StrikeDetector, type Strike } from '../client/src/tracking/strike.ts';
 import { pdist } from '../client/src/tracking/keypoints.ts';
 import { external, recorded, type Clip } from './strike-data.ts';
@@ -58,10 +58,9 @@ export function score(c: Clip, fired: { hand: string; s: number }[]): Result {
 
 if (process.argv[1]?.replace(/\\/g, '/').endsWith('eval-strikes.ts')) {
   const args = process.argv.slice(2);
-  const opt = (k: string) => args.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
   const cfg = { ...STRIKE };
   for (const a of args) if (/^\w+=/.test(a)) (cfg as Record<string, number>)[a.split('=')[0]] = Number(a.split('=')[1]);
-  const clips = opt('lm') ? external(opt('lm')!, opt('model') ?? 'mp-full-video') : recorded();
+  const clips = args.includes('--external') ? external() : recorded();
   const sum: Record<string, Result> = {};
   for (const c of clips) {
     const r = score(c, replay(c, cfg));
