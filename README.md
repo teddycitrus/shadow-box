@@ -86,7 +86,7 @@
 <!-- ABOUT THE PROJECT -->
 ## About The Project
 
-<img width="800" alt="First person practice fight against the bot, played with the keyboard controls" src="docs/demo.gif" />
+<img width="800" alt="First person practice fight against the bot, played with the keyboard controls" src="docs/demo.webp" />
 
 Keyboard Warrior is a browser boxing game you play with your body. A webcam and MediaPipe pose tracking turn your punches, guard, ducks and slips into moves in a Three.js arena, for 1v1 matches over WebSocket with spectators, or practice against a bot.
 
